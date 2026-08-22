@@ -136,14 +136,19 @@ async def _reextrair_wavs_quando_janela_origem_mudou_davincerebrothers(
             )
         except ErroFonteMidiaDavincerebrothers as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        caminho_wav = caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue.id)
+        caminho_tmp = caminho_wav.with_name(f"{caminho_wav.stem}.reextrair.tmp.wav")
         try:
             await extrair_wav_da_janela_fonte_davincerebrothers(
                 caminho_video=caminho_fonte,
                 inicio=cue.inicio_video_segundos,
                 fim=cue.fim_video_segundos,
-                caminho_wav=caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue.id),
+                caminho_wav=caminho_tmp,
             )
+            caminho_tmp.replace(caminho_wav)
         except ErroFfmpegDavincerebrothers as exc:
+            if caminho_tmp.is_file():
+                caminho_tmp.unlink()
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
