@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { ProjetoDetalheUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
 import {
   apagarProjetoApiDavincerebrothers,
   consultarSaudeApiDavincerebrothers,
   criarProjetoApiDavincerebrothers,
+  importarFonteApiDavincerebrothers,
   listarProjetosApiDavincerebrothers,
   obterProjetoApiDavincerebrothers,
+  salvarProjetoApiDavincerebrothers,
 } from "./modulo_api_projetos_editor_video_davincerebrothers.ts";
 
 function respostaJsonDavincerebrothers(corpo: unknown) {
@@ -180,6 +183,124 @@ describe("apagarProjetoApiDavincerebrothers", () => {
     await apagarProjetoApiDavincerebrothers("x");
 
     expect(fetchMock).toHaveBeenCalledWith("/api/projetos/x", { method: "DELETE" });
+  });
+});
+
+function detalheProjetoParaPatchDavincerebrothers(): ProjetoDetalheUiDavincerebrothers {
+  return {
+    id: "proj-1",
+    titulo: "Tutorial",
+    versaoSchema: 1,
+    criadoEm: "2026-08-22T18:00:00Z",
+    atualizadoEm: "2026-08-22T18:10:00Z",
+    encode: { largura: 1920, altura: 1080, fps: 30 },
+    cues: [
+      {
+        id: "cue-1",
+        texto: "Olá",
+        inicioTimelineSegundos: 0,
+        fimTimelineSegundos: 3,
+        inicioVideoSegundos: 1,
+        fimVideoSegundos: 4,
+        idFonteVideo: "m0123456789ab",
+        audio: "original",
+        vozTts: "",
+        textoTts: "",
+        semNarracao: false,
+      },
+    ],
+    fontes: [],
+    ffmpegDisponivel: true,
+  };
+}
+
+function corpoApiDetalheAposSalvarDavincerebrothers() {
+  return {
+    id: "proj-1",
+    titulo: "Tutorial",
+    versao_schema: 1,
+    criado_em: "2026-08-22T18:00:00Z",
+    atualizado_em: "2026-08-22T18:10:00Z",
+    encode: { largura: 1920, altura: 1080, fps: 30 },
+    cues: [
+      {
+        id: "cue-1",
+        texto: "Olá",
+        inicio_timeline_segundos: 0,
+        fim_timeline_segundos: 3,
+        inicio_video_segundos: 1,
+        fim_video_segundos: 4,
+        id_fonte_video: "m0123456789ab",
+        audio: "original",
+        voz_tts: "",
+        texto_tts: "",
+        sem_narracao: false,
+      },
+    ],
+    fontes: [],
+    ffmpeg_disponivel: true,
+  };
+}
+
+describe("salvarProjetoApiDavincerebrothers", () => {
+  it("envia PATCH /api/projetos/{id} com inicioTimelineSegundos em snake_case", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      respostaJsonDavincerebrothers(corpoApiDetalheAposSalvarDavincerebrothers()),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await salvarProjetoApiDavincerebrothers("proj-1", detalheProjetoParaPatchDavincerebrothers());
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/projetos/proj-1");
+    expect(init.method).toBe("PATCH");
+    const corpo = JSON.parse(String(init.body));
+    expect(corpo.cues[0].inicio_timeline_segundos).toBe(0);
+    expect(corpo.cues[0].fim_timeline_segundos).toBe(3);
+    expect(corpo.cues[0].inicio_video_segundos).toBe(1);
+    expect(corpo.cues[0].fim_video_segundos).toBe(4);
+    expect(corpo.cues[0].id_fonte_video).toBe("m0123456789ab");
+    expect(corpo.cues[0].voz_tts).toBe("");
+    expect(corpo.cues[0].texto_tts).toBe("");
+    expect(corpo.cues[0].sem_narracao).toBe(false);
+    expect(corpo.cues[0].inicioTimelineSegundos).toBeUndefined();
+  });
+});
+
+describe("importarFonteApiDavincerebrothers", () => {
+  it("envia POST multipart com campo arquivo para /api/projetos/{id}/fontes", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      respostaJsonDavincerebrothers(corpoApiDetalheAposSalvarDavincerebrothers()),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const arquivo = new File(["bytes"], "tela.mp4", { type: "video/mp4" });
+
+    await importarFonteApiDavincerebrothers("proj-1", arquivo);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/projetos/proj-1/fontes");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeInstanceOf(FormData);
+    expect((init.body as FormData).get("arquivo")).toBe(arquivo);
+  });
+});
+
+describe("erro HTTP com detail FastAPI", () => {
+  it("propaga detail string do corpo de erro", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({ detail: "Extensão de vídeo não suportada." }),
+      }),
+    );
+
+    await expect(obterProjetoApiDavincerebrothers("x")).rejects.toThrow(
+      "Extensão de vídeo não suportada.",
+    );
   });
 });
 

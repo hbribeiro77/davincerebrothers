@@ -35,6 +35,24 @@ export function cueApiParaUiDavincerebrothers(
   };
 }
 
+export function cueUiParaApiDavincerebrothers(
+  cue: CueProjetoUiDavincerebrothers,
+): Record<string, unknown> {
+  return {
+    id: cue.id,
+    texto: cue.texto,
+    inicio_timeline_segundos: cue.inicioTimelineSegundos,
+    fim_timeline_segundos: cue.fimTimelineSegundos,
+    inicio_video_segundos: cue.inicioVideoSegundos,
+    fim_video_segundos: cue.fimVideoSegundos,
+    id_fonte_video: cue.idFonteVideo,
+    audio: cue.audio,
+    voz_tts: cue.vozTts,
+    texto_tts: cue.textoTts,
+    sem_narracao: cue.semNarracao,
+  };
+}
+
 function encodeApiParaUiDavincerebrothers(raw: unknown): EncodeProjetoUiDavincerebrothers {
   const encode = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   return {
@@ -72,10 +90,43 @@ function fonteApiParaUiDavincerebrothers(raw: Record<string, unknown>): FonteMid
   };
 }
 
+async function mensagemErroHttpDavincerebrothers(
+  resposta: Response,
+  entrada: string,
+): Promise<string> {
+  const fallback = `Falha HTTP ${resposta.status} em ${entrada}`;
+  try {
+    const corpo = (await resposta.json()) as { detail?: unknown };
+    const detail = corpo.detail;
+    if (typeof detail === "string" && detail.trim()) {
+      return detail;
+    }
+    if (Array.isArray(detail)) {
+      const partes = detail
+        .map((item) => {
+          if (typeof item === "string") {
+            return item;
+          }
+          if (item && typeof item === "object" && "msg" in item) {
+            return String((item as { msg: unknown }).msg);
+          }
+          return "";
+        })
+        .filter((parte) => parte.trim());
+      if (partes.length) {
+        return partes.join("; ");
+      }
+    }
+  } catch {
+    /* corpo não-JSON */
+  }
+  return fallback;
+}
+
 async function fetchJsonDavincerebrothers(entrada: string, init?: RequestInit): Promise<unknown> {
   const resposta = await fetch(entrada, init);
   if (!resposta.ok) {
-    throw new Error(`Falha HTTP ${resposta.status} em ${entrada}`);
+    throw new Error(await mensagemErroHttpDavincerebrothers(resposta, entrada));
   }
   return resposta.json();
 }
@@ -110,6 +161,16 @@ export async function obterProjetoApiDavincerebrothers(
     string,
     unknown
   >;
+  return detalheApiParaUiDavincerebrothers(corpo);
+}
+
+export async function apagarProjetoApiDavincerebrothers(id: string): Promise<void> {
+  await fetchJsonDavincerebrothers(`/api/projetos/${id}`, { method: "DELETE" });
+}
+
+function detalheApiParaUiDavincerebrothers(
+  corpo: Record<string, unknown>,
+): ProjetoDetalheUiDavincerebrothers {
   const fontesBrutas = Array.isArray(corpo.fontes) ? corpo.fontes : [];
   return {
     ...projetoApiParaUiDavincerebrothers(corpo),
@@ -120,8 +181,33 @@ export async function obterProjetoApiDavincerebrothers(
   };
 }
 
-export async function apagarProjetoApiDavincerebrothers(id: string): Promise<void> {
-  await fetchJsonDavincerebrothers(`/api/projetos/${id}`, { method: "DELETE" });
+export async function salvarProjetoApiDavincerebrothers(
+  id: string,
+  projeto: ProjetoDetalheUiDavincerebrothers,
+): Promise<ProjetoDetalheUiDavincerebrothers> {
+  const corpo = (await fetchJsonDavincerebrothers(`/api/projetos/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      titulo: projeto.titulo,
+      encode: projeto.encode,
+      cues: projeto.cues.map(cueUiParaApiDavincerebrothers),
+    }),
+  })) as Record<string, unknown>;
+  return detalheApiParaUiDavincerebrothers(corpo);
+}
+
+export async function importarFonteApiDavincerebrothers(
+  id: string,
+  arquivo: File,
+): Promise<ProjetoDetalheUiDavincerebrothers> {
+  const corpoFormulario = new FormData();
+  corpoFormulario.set("arquivo", arquivo);
+  const corpo = (await fetchJsonDavincerebrothers(`/api/projetos/${id}/fontes`, {
+    method: "POST",
+    body: corpoFormulario,
+  })) as Record<string, unknown>;
+  return detalheApiParaUiDavincerebrothers(corpo);
 }
 
 export type SaudeApiDavincerebrothers = {
