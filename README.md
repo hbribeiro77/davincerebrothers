@@ -34,6 +34,10 @@ A UI fica em `http://localhost:3070` e faz proxy de `/api` para `http://127.0.0.
 
 Por padrão os projetos ficam em `dados_locais_davincerebrothers/` na raiz do repositório. Para outro caminho, defina `DAVINCEREBROTHERS_DATA_DIR`.
 
+Cada projeto tem `exportacoes/` (MP4 + VTT atuais), `versoes/vNNNN/` (snapshots após **Gerar vídeo**) e `cache/segmentos_retarget/` (reencode por cue). A pasta `cache/` pode ser apagada a qualquer momento: o próximo generate recria os segmentos, só fica mais lento.
+
+**Gerar vídeo** salva o projeto, monta o MP4 em `exportacoes/video.mp4.tmp` e só então substitui o export atual (falha ou **Cancelar** não clobbera um MP4 bom). **Cancelar** marca flag no `estado_geracao.json`. O seletor de versões restaura um snapshot (`tornar-atual`); se a cópia falhar, o atual permanece.
+
 ## Testes
 
 ```powershell

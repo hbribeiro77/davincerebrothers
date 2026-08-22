@@ -20,6 +20,7 @@ type PropsListaCartoesCuesSortableDavincerebrothers = {
   aoExcluirCue: (indice: number) => void;
   aoReordenarCues: (de: number, para: number) => void;
   aoAbrirOrigem: (indice: number) => void;
+  desabilitado?: boolean;
 };
 
 function CartaoCueSortableDavincerebrothers({
@@ -30,6 +31,7 @@ function CartaoCueSortableDavincerebrothers({
   aoAlterarTexto,
   aoExcluir,
   aoAbrirOrigem,
+  desabilitado,
 }: {
   cue: CueProjetoUiDavincerebrothers;
   indice: number;
@@ -38,6 +40,7 @@ function CartaoCueSortableDavincerebrothers({
   aoAlterarTexto: (texto: string) => void;
   aoExcluir: () => void;
   aoAbrirOrigem: () => void;
+  desabilitado: boolean;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: cue.id });
@@ -61,6 +64,7 @@ function CartaoCueSortableDavincerebrothers({
           {...attributes}
           {...listeners}
           aria-label={`Arrastar cue ${indice + 1}`}
+          disabled={desabilitado}
         >
           ⋮⋮
         </button>
@@ -74,11 +78,12 @@ function CartaoCueSortableDavincerebrothers({
           onFocus={aoSelecionar}
           rows={3}
           style={{ flex: 1 }}
+          disabled={desabilitado}
         />
-        <button type="button" onClick={aoAbrirOrigem}>
+        <button type="button" onClick={aoAbrirOrigem} disabled={desabilitado}>
           Origem
         </button>
-        <button type="button" onClick={aoExcluir}>
+        <button type="button" onClick={aoExcluir} disabled={desabilitado}>
           Excluir
         </button>
       </div>
@@ -94,12 +99,16 @@ export function ComponenteListaCartoesCuesSortableDavincerebrothers({
   aoExcluirCue,
   aoReordenarCues,
   aoAbrirOrigem,
+  desabilitado = false,
 }: PropsListaCartoesCuesSortableDavincerebrothers) {
   const sensores = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
   );
 
   function aoTerminarArraste(evento: DragEndEvent) {
+    if (desabilitado) {
+      return;
+    }
     const { active, over } = evento;
     if (!over || active.id === over.id) {
       return;
@@ -126,6 +135,7 @@ export function ComponenteListaCartoesCuesSortableDavincerebrothers({
               aoAlterarTexto={(texto) => aoAlterarTextoCue(indice, texto)}
               aoExcluir={() => aoExcluirCue(indice)}
               aoAbrirOrigem={() => aoAbrirOrigem(indice)}
+              desabilitado={desabilitado}
             />
           ))}
         </ol>

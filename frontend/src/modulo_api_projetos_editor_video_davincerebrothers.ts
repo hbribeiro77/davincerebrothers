@@ -1,7 +1,10 @@
 import type {
   CueProjetoUiDavincerebrothers,
   EncodeProjetoUiDavincerebrothers,
+  EstadoGeracaoUiDavincerebrothers,
   FonteMidiaUiDavincerebrothers,
+  ListaVersoesUiDavincerebrothers,
+  MetaVersaoVideoUiDavincerebrothers,
   ProjetoComMetadadosUiDavincerebrothers,
   ProjetoDetalheUiDavincerebrothers,
 } from "./tipos_projeto_editor_video_davincerebrothers.ts";
@@ -168,16 +171,32 @@ export async function apagarProjetoApiDavincerebrothers(id: string): Promise<voi
   await fetchJsonDavincerebrothers(`/api/projetos/${id}`, { method: "DELETE" });
 }
 
+function geracaoApiParaUiDavincerebrothers(raw: unknown): EstadoGeracaoUiDavincerebrothers {
+  const geracao = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const statusBruto = textoOuVazioDavincerebrothers(geracao.status);
+  const status: EstadoGeracaoUiDavincerebrothers["status"] =
+    statusBruto === "gerando" || statusBruto === "falhou" ? statusBruto : "ocioso";
+  const erro = geracao.erro == null || geracao.erro === "" ? null : String(geracao.erro);
+  return {
+    status,
+    erro,
+    cancelar: Boolean(geracao.cancelar),
+  };
+}
+
 function detalheApiParaUiDavincerebrothers(
   corpo: Record<string, unknown>,
 ): ProjetoDetalheUiDavincerebrothers {
   const fontesBrutas = Array.isArray(corpo.fontes) ? corpo.fontes : [];
+  const versaoAtual = corpo.versao_atual_id;
   return {
     ...projetoApiParaUiDavincerebrothers(corpo),
     fontes: fontesBrutas
       .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
       .map(fonteApiParaUiDavincerebrothers),
     ffmpegDisponivel: Boolean(corpo.ffmpeg_disponivel),
+    geracao: geracaoApiParaUiDavincerebrothers(corpo.geracao),
+    versaoAtualId: versaoAtual == null || versaoAtual === "" ? null : String(versaoAtual),
   };
 }
 
@@ -221,4 +240,90 @@ export async function consultarSaudeApiDavincerebrothers(): Promise<SaudeApiDavi
     ok: Boolean(corpo.ok),
     ffmpeg: Boolean(corpo.ffmpeg),
   };
+}
+
+function corpoProjetoParaGerarDavincerebrothers(
+  projeto: ProjetoDetalheUiDavincerebrothers,
+): Record<string, unknown> {
+  return {
+    titulo: projeto.titulo,
+    encode: projeto.encode,
+    cues: projeto.cues.map(cueUiParaApiDavincerebrothers),
+  };
+}
+
+export async function gerarVideoApiDavincerebrothers(
+  id: string,
+  projeto: ProjetoDetalheUiDavincerebrothers,
+): Promise<ProjetoDetalheUiDavincerebrothers> {
+  const corpo = (await fetchJsonDavincerebrothers(`/api/projetos/${id}/gerar-video`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(corpoProjetoParaGerarDavincerebrothers(projeto)),
+  })) as Record<string, unknown>;
+  return detalheApiParaUiDavincerebrothers(corpo);
+}
+
+export async function cancelarGeracaoVideoApiDavincerebrothers(
+  id: string,
+): Promise<ProjetoDetalheUiDavincerebrothers> {
+  const corpo = (await fetchJsonDavincerebrothers(`/api/projetos/${id}/gerar-video/cancelar`, {
+    method: "POST",
+  })) as Record<string, unknown>;
+  return detalheApiParaUiDavincerebrothers(corpo);
+}
+
+function metaVersaoApiParaUiDavincerebrothers(
+  raw: Record<string, unknown>,
+): MetaVersaoVideoUiDavincerebrothers {
+  return {
+    id: textoOuVazioDavincerebrothers(raw.id),
+    criadoEm: textoOuVazioDavincerebrothers(raw.criado_em),
+    origem: textoOuVazioDavincerebrothers(raw.origem),
+    duracaoSegundos: numeroOuZeroDavincerebrothers(raw.duracao_segundos),
+    temThumbnail: Boolean(raw.tem_thumbnail),
+  };
+}
+
+export async function listarVersoesVideoApiDavincerebrothers(
+  id: string,
+): Promise<ListaVersoesUiDavincerebrothers> {
+  const corpo = (await fetchJsonDavincerebrothers(`/api/projetos/${id}/versoes`)) as Record<
+    string,
+    unknown
+  >;
+  const versoesBrutas = Array.isArray(corpo.versoes) ? corpo.versoes : [];
+  const atual = corpo.atual_id;
+  return {
+    atualId: atual == null || atual === "" ? null : String(atual),
+    versoes: versoesBrutas
+      .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+      .map(metaVersaoApiParaUiDavincerebrothers),
+  };
+}
+
+export async function tornarVersaoVideoAtualApiDavincerebrothers(
+  id: string,
+  versaoId: string,
+): Promise<ListaVersoesUiDavincerebrothers> {
+  const corpo = (await fetchJsonDavincerebrothers(
+    `/api/projetos/${id}/versoes/${encodeURIComponent(versaoId)}/tornar-atual`,
+    { method: "POST" },
+  )) as Record<string, unknown>;
+  const versoesBrutas = Array.isArray(corpo.versoes) ? corpo.versoes : [];
+  const atual = corpo.atual_id;
+  return {
+    atualId: atual == null || atual === "" ? null : String(atual),
+    versoes: versoesBrutas
+      .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+      .map(metaVersaoApiParaUiDavincerebrothers),
+  };
+}
+
+export function montarUrlExportacaoVideoProjetoDavincerebrothers(idProjeto: string): string {
+  return `/api/projetos/${encodeURIComponent(idProjeto)}/exportacoes/video`;
+}
+
+export function montarUrlExportacaoLegendasProjetoDavincerebrothers(idProjeto: string): string {
+  return `/api/projetos/${encodeURIComponent(idProjeto)}/exportacoes/legendas`;
 }

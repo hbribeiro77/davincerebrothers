@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import mimetypes
 import uuid
 from dataclasses import replace
@@ -48,6 +49,14 @@ from davincerebrothers_backend.modulo_persistencia_fontes_midia_projeto_davincer
     remover_item_fonte_davincerebrothers,
     resolver_caminho_arquivo_fonte_por_id_davincerebrothers,
 )
+from davincerebrothers_backend.modulo_estado_geracao_video_projeto_davincerebrothers import (
+    gravar_estado_geracao_davincerebrothers,
+    ler_estado_geracao_davincerebrothers,
+    pedir_cancelamento_geracao_davincerebrothers,
+)
+from davincerebrothers_backend.modulo_ffmpeg_montar_video_por_segmentos_retarget_audio_davincerebrothers import (
+    NOME_ARQUIVO_VIDEO_EXPORTACAO_MP4_DAVINCEREBROTHERS,
+)
 from davincerebrothers_backend.modulo_persistencia_projeto_pasta_disco_davincerebrothers import (
     apagar_projeto_davincerebrothers,
     criar_projeto_vazio_davincerebrothers,
@@ -55,6 +64,18 @@ from davincerebrothers_backend.modulo_persistencia_projeto_pasta_disco_davincere
     ler_projeto_json_davincerebrothers,
     listar_projetos_davincerebrothers,
     pasta_do_projeto_davincerebrothers,
+)
+from davincerebrothers_backend.modulo_persistencia_versoes_video_projeto_davincerebrothers import (
+    ErroVersaoVideoProjetoDavincerebrothers,
+    listar_versoes_video_projeto_davincerebrothers,
+    ler_versao_atual_id_davincerebrothers,
+    tornar_versao_video_projeto_atual_davincerebrothers,
+)
+from davincerebrothers_backend.modulo_pipeline_gerar_video_projeto_davincerebrothers import (
+    ErroValidacaoGeracaoVideoDavincerebrothers,
+    gerar_video_projeto_davincerebrothers,
+    persistir_projeto_como_patch_davincerebrothers,
+    validar_projeto_pronto_para_gerar_davincerebrothers,
 )
 
 EXTENSOES_VIDEO_DAVINCEREBROTHERS = {".mp4", ".webm", ".mkv", ".mov"}
@@ -89,7 +110,24 @@ def _corpo_projeto_com_fontes_davincerebrothers(data_dir: Path, projeto: Projeto
         **projeto_para_dict_davincerebrothers(projeto),
         "fontes": [item_fonte_para_dict_davincerebrothers(item) for item in fontes],
         "ffmpeg_disponivel": ffmpeg_esta_disponivel_davincerebrothers(),
+        "geracao": ler_estado_geracao_davincerebrothers(pasta),
+        "versao_atual_id": ler_versao_atual_id_davincerebrothers(pasta),
     }
+
+
+async def _rodar_geracao_video_em_background_davincerebrothers(
+    data_dir: Path,
+    projeto_id: str,
+    projeto: ProjetoDavincerebrothers,
+) -> None:
+    try:
+        await gerar_video_projeto_davincerebrothers(
+            data_dir=data_dir,
+            projeto_id=projeto_id,
+            projeto=projeto,
+        )
+    except Exception:
+        return
 
 
 def _alinhar_audio_e_sem_narracao_cue_davincerebrothers(
@@ -274,6 +312,115 @@ def api_obter_legendas_exportacao_davincerebrothers(projeto_id: str) -> FileResp
     if not caminho.is_file():
         raise HTTPException(status_code=404, detail="Legendas não encontradas.")
     return FileResponse(path=caminho, media_type="text/vtt")
+
+
+@app.get("/api/projetos/{projeto_id}/exportacoes/video")
+def api_obter_video_exportacao_davincerebrothers(projeto_id: str) -> FileResponse:
+    data_dir = obter_diretorio_dados_davincerebrothers()
+    try:
+        projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
+    except FileNotFoundError:
+        raise _http_projeto_nao_encontrado_davincerebrothers()
+    caminho = (
+        pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
+        / "exportacoes"
+        / NOME_ARQUIVO_VIDEO_EXPORTACAO_MP4_DAVINCEREBROTHERS
+    )
+    if not caminho.is_file():
+        raise HTTPException(status_code=404, detail="Vídeo não encontrado.")
+    return FileResponse(path=caminho, media_type="video/mp4", filename="video.mp4")
+
+
+@app.post("/api/projetos/{projeto_id}/gerar-video")
+async def api_gerar_video_projeto_davincerebrothers(projeto_id: str, corpo: dict) -> dict:
+    data_dir = obter_diretorio_dados_davincerebrothers()
+    try:
+        projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
+    except FileNotFoundError:
+        raise _http_projeto_nao_encontrado_davincerebrothers()
+    if not ffmpeg_esta_disponivel_davincerebrothers():
+        raise HTTPException(status_code=400, detail=MENSAGEM_FFMPEG_AUSENTE_DAVINCEREBROTHERS)
+
+    pasta = pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
+    if ler_estado_geracao_davincerebrothers(pasta).get("status") == "gerando":
+        raise HTTPException(status_code=400, detail="Geração já em andamento.")
+
+    cues_antigas = list(projeto.cues)
+    if "titulo" in corpo:
+        projeto.titulo = str(corpo["titulo"])
+    encode_bruto = corpo.get("encode")
+    if isinstance(encode_bruto, dict):
+        projeto.encode = EncodeProjetoDavincerebrothers(
+            largura=int(encode_bruto.get("largura", projeto.encode.largura)),
+            altura=int(encode_bruto.get("altura", projeto.encode.altura)),
+            fps=int(encode_bruto.get("fps", projeto.encode.fps)),
+        )
+    if "cues" in corpo:
+        projeto.cues = [CueProjetoDavincerebrothers(**cue) for cue in (corpo.get("cues") or [])]
+
+    try:
+        projeto = await persistir_projeto_como_patch_davincerebrothers(
+            pasta_projeto=pasta,
+            projeto=projeto,
+            cues_antigas=cues_antigas,
+        )
+        validar_projeto_pronto_para_gerar_davincerebrothers(pasta, projeto)
+    except ErroValidacaoGeracaoVideoDavincerebrothers as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ErroFonteMidiaDavincerebrothers as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ErroFfmpegDavincerebrothers as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    gravar_estado_geracao_davincerebrothers(
+        pasta,
+        {"status": "gerando", "erro": None, "cancelar": False},
+    )
+    asyncio.create_task(
+        _rodar_geracao_video_em_background_davincerebrothers(data_dir, projeto.id, projeto)
+    )
+    return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)
+
+
+@app.post("/api/projetos/{projeto_id}/gerar-video/cancelar")
+def api_cancelar_geracao_video_projeto_davincerebrothers(projeto_id: str) -> dict:
+    data_dir = obter_diretorio_dados_davincerebrothers()
+    try:
+        projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
+    except FileNotFoundError:
+        raise _http_projeto_nao_encontrado_davincerebrothers()
+    pasta = pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
+    pedir_cancelamento_geracao_davincerebrothers(pasta)
+    return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)
+
+
+@app.get("/api/projetos/{projeto_id}/versoes")
+def api_listar_versoes_video_projeto_davincerebrothers(projeto_id: str) -> dict:
+    data_dir = obter_diretorio_dados_davincerebrothers()
+    try:
+        projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
+    except FileNotFoundError:
+        raise _http_projeto_nao_encontrado_davincerebrothers()
+    atual_id, versoes = listar_versoes_video_projeto_davincerebrothers(
+        pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
+    )
+    return {"atual_id": atual_id, "versoes": [item.para_dict() for item in versoes]}
+
+
+@app.post("/api/projetos/{projeto_id}/versoes/{versao_id}/tornar-atual")
+def api_tornar_versao_video_atual_davincerebrothers(projeto_id: str, versao_id: str) -> dict:
+    data_dir = obter_diretorio_dados_davincerebrothers()
+    try:
+        projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
+    except FileNotFoundError:
+        raise _http_projeto_nao_encontrado_davincerebrothers()
+    try:
+        return tornar_versao_video_projeto_atual_davincerebrothers(
+            pasta_projeto=pasta_do_projeto_davincerebrothers(data_dir, projeto.id),
+            versao_id=versao_id,
+        )
+    except ErroVersaoVideoProjetoDavincerebrothers as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.delete("/api/projetos/{projeto_id}")

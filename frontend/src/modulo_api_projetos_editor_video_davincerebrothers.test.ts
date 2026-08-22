@@ -3,12 +3,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjetoDetalheUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
 import {
   apagarProjetoApiDavincerebrothers,
+  cancelarGeracaoVideoApiDavincerebrothers,
   consultarSaudeApiDavincerebrothers,
   criarProjetoApiDavincerebrothers,
+  gerarVideoApiDavincerebrothers,
   importarFonteApiDavincerebrothers,
   listarProjetosApiDavincerebrothers,
+  listarVersoesVideoApiDavincerebrothers,
+  montarUrlExportacaoLegendasProjetoDavincerebrothers,
+  montarUrlExportacaoVideoProjetoDavincerebrothers,
   obterProjetoApiDavincerebrothers,
   salvarProjetoApiDavincerebrothers,
+  tornarVersaoVideoAtualApiDavincerebrothers,
 } from "./modulo_api_projetos_editor_video_davincerebrothers.ts";
 
 function respostaJsonDavincerebrothers(corpo: unknown) {
@@ -211,6 +217,8 @@ function detalheProjetoParaPatchDavincerebrothers(): ProjetoDetalheUiDavincerebr
     ],
     fontes: [],
     ffmpegDisponivel: true,
+    geracao: { status: "ocioso", erro: null, cancelar: false },
+    versaoAtualId: null,
   };
 }
 
@@ -239,6 +247,8 @@ function corpoApiDetalheAposSalvarDavincerebrothers() {
     ],
     fontes: [],
     ffmpeg_disponivel: true,
+    geracao: { status: "ocioso", erro: null, cancelar: false },
+    versao_atual_id: null,
   };
 }
 
@@ -315,5 +325,101 @@ describe("consultarSaudeApiDavincerebrothers", () => {
 
     expect(saude.ok).toBe(true);
     expect(saude.ffmpeg).toBe(false);
+  });
+});
+
+describe("gerar e versões da API", () => {
+  it("mapeia geracao e versaoAtualId de GET /api/projetos/{id}", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        respostaJsonDavincerebrothers({
+          ...corpoApiDetalheAposSalvarDavincerebrothers(),
+          geracao: { status: "gerando", erro: null, cancelar: false },
+          versao_atual_id: "v0001",
+        }),
+      ),
+    );
+
+    const detalhe = await obterProjetoApiDavincerebrothers("proj-1");
+
+    expect(detalhe.geracao).toEqual({ status: "gerando", erro: null, cancelar: false });
+    expect(detalhe.versaoAtualId).toBe("v0001");
+  });
+
+  it("envia POST /api/projetos/{id}/gerar-video com o corpo do projeto", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      respostaJsonDavincerebrothers({
+        ...corpoApiDetalheAposSalvarDavincerebrothers(),
+        geracao: { status: "gerando", erro: null, cancelar: false },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await gerarVideoApiDavincerebrothers("proj-1", detalheProjetoParaPatchDavincerebrothers());
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/projetos/proj-1/gerar-video");
+    expect(init.method).toBe("POST");
+    const corpo = JSON.parse(String(init.body));
+    expect(corpo.cues[0].inicio_timeline_segundos).toBe(0);
+  });
+
+  it("envia POST /api/projetos/{id}/gerar-video/cancelar", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      respostaJsonDavincerebrothers(corpoApiDetalheAposSalvarDavincerebrothers()),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await cancelarGeracaoVideoApiDavincerebrothers("proj-1");
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/projetos/proj-1/gerar-video/cancelar", {
+      method: "POST",
+    });
+  });
+
+  it("mapeia GET /api/projetos/{id}/versoes e POST tornar-atual", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        respostaJsonDavincerebrothers({
+          atual_id: "v0001",
+          versoes: [
+            {
+              id: "v0001",
+              criado_em: "2026-08-22T18:00:00Z",
+              origem: "gerar-video",
+              duracao_segundos: 2,
+              tem_thumbnail: true,
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        respostaJsonDavincerebrothers({
+          atual_id: "v0001",
+          versoes: [{ id: "v0001", criado_em: "2026-08-22T18:00:00Z" }],
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const lista = await listarVersoesVideoApiDavincerebrothers("proj-1");
+    expect(lista.atualId).toBe("v0001");
+    expect(lista.versoes[0].id).toBe("v0001");
+    expect(lista.versoes[0].criadoEm).toBe("2026-08-22T18:00:00Z");
+
+    await tornarVersaoVideoAtualApiDavincerebrothers("proj-1", "v0001");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/projetos/proj-1/versoes/v0001/tornar-atual", {
+      method: "POST",
+    });
+  });
+
+  it("monta URLs de exportação de vídeo e legendas", () => {
+    expect(montarUrlExportacaoVideoProjetoDavincerebrothers("proj-1")).toBe(
+      "/api/projetos/proj-1/exportacoes/video",
+    );
+    expect(montarUrlExportacaoLegendasProjetoDavincerebrothers("proj-1")).toBe(
+      "/api/projetos/proj-1/exportacoes/legendas",
+    );
   });
 });

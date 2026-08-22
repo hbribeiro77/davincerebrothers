@@ -1,7 +1,7 @@
 # Design: Davincerebrothers — editor de vídeo por cues
 
 Data: 2026-08-22  
-Status: rascunho para revisão
+Status: aprovado
 
 ## Problema
 

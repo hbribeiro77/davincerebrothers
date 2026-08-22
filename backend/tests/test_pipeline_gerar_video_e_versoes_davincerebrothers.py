@@ -1,0 +1,193 @@
+import json
+import shutil
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from davincerebrothers_backend.main import app
+from davincerebrothers_backend.modulo_configuracao_diretorio_dados_davincerebrothers import (
+    obter_diretorio_dados_davincerebrothers,
+)
+from davincerebrothers_backend.modulo_persistencia_fontes_midia_projeto_davincerebrothers import (
+    caminho_wav_da_cue_davincerebrothers,
+)
+from davincerebrothers_backend.modulo_persistencia_projeto_pasta_disco_davincerebrothers import (
+    pasta_do_projeto_davincerebrothers,
+)
+from helper_criar_mp4_fixture_ffmpeg_davincerebrothers import (
+    criar_mp4_colorido_com_audio_seno_davincerebrothers,
+)
+
+precisa_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg")
+
+
+def _pasta_projeto(projeto_id: str) -> Path:
+    return obter_diretorio_dados_davincerebrothers() / "projetos" / projeto_id
+
+
+def _importar_fixture_2s(cliente: TestClient, tmp_path: Path, titulo: str = "Gerar MP4") -> dict:
+    criado = cliente.post("/api/projetos", json={"titulo": titulo})
+    assert criado.status_code == 200
+    mp4 = criar_mp4_colorido_com_audio_seno_davincerebrothers(tmp_path / "clip-gerar.mp4")
+    importado = cliente.post(
+        f"/api/projetos/{criado.json()['id']}/fontes",
+        files={"arquivo": ("clip-gerar.mp4", mp4.read_bytes(), "video/mp4")},
+    )
+    assert importado.status_code == 200
+    return importado.json()
+
+
+def _esperar_geracao_ociosa_davincerebrothers(
+    cliente: TestClient,
+    projeto_id: str,
+    *,
+    timeout_segundos: float = 90.0,
+) -> dict:
+    deadline = time.time() + timeout_segundos
+    ultimo: dict | None = None
+    while time.time() < deadline:
+        r = cliente.get(f"/api/projetos/{projeto_id}")
+        assert r.status_code == 200
+        ultimo = r.json()
+        geracao = ultimo.get("geracao") or {}
+        if geracao.get("status") == "falhou":
+            raise AssertionError(f"geração falhou: {geracao}")
+        if geracao.get("status") == "ocioso" and ultimo.get("versao_atual_id"):
+            return ultimo
+        time.sleep(0.25)
+    raise AssertionError(f"timeout esperando geração ociosa: {ultimo}")
+
+
+@precisa_ffmpeg
+def test_gerar_mp4_um_para_um_cria_exportacao_e_v0001(data_dir_tmp, tmp_path) -> None:
+    with TestClient(app) as cliente:
+        corpo = _importar_fixture_2s(cliente, tmp_path)
+        projeto_id = corpo["id"]
+        r = cliente.post(f"/api/projetos/{projeto_id}/gerar-video", json=corpo)
+        assert r.status_code == 200
+
+        detalhe = _esperar_geracao_ociosa_davincerebrothers(cliente, projeto_id)
+        assert detalhe["geracao"]["status"] == "ocioso"
+        assert detalhe["geracao"]["erro"] is None
+        assert detalhe["versao_atual_id"] == "v0001"
+
+        pasta = _pasta_projeto(projeto_id)
+        video = pasta / "exportacoes" / "video.mp4"
+        assert video.is_file()
+        assert video.stat().st_size > 100
+
+        meta = pasta / "versoes" / "v0001" / "meta.json"
+        video_versao = pasta / "versoes" / "v0001" / "video.mp4"
+        assert meta.is_file()
+        assert video_versao.is_file()
+        assert video_versao.stat().st_size > 100
+
+        baixado = cliente.get(f"/api/projetos/{projeto_id}/exportacoes/video")
+        assert baixado.status_code == 200
+        assert len(baixado.content) > 100
+
+        versoes = cliente.get(f"/api/projetos/{projeto_id}/versoes")
+        assert versoes.status_code == 200
+        assert versoes.json()["atual_id"] == "v0001"
+        assert any(item.get("id") == "v0001" for item in versoes.json()["versoes"])
+
+
+@precisa_ffmpeg
+def test_cancelar_nao_substitui_exportacao_anterior(data_dir_tmp, tmp_path) -> None:
+    from davincerebrothers_backend.modulo_estado_geracao_video_projeto_davincerebrothers import (
+        gravar_estado_geracao_davincerebrothers,
+    )
+    from davincerebrothers_backend.modulo_modelo_projeto_json_davincerebrothers import (
+        projeto_de_dict_davincerebrothers,
+    )
+    from davincerebrothers_backend.modulo_pipeline_gerar_video_projeto_davincerebrothers import (
+        gerar_video_projeto_davincerebrothers,
+    )
+
+    with TestClient(app) as cliente:
+        corpo = _importar_fixture_2s(cliente, tmp_path, titulo="Cancelar generate")
+        projeto_id = corpo["id"]
+        pasta = pasta_do_projeto_davincerebrothers(data_dir_tmp, projeto_id)
+        destino = pasta / "exportacoes" / "video.mp4"
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        sentinela = b"SENTINELA_EXPORTACAO_ANTERIOR" + (b"\x00" * 200)
+        destino.write_bytes(sentinela)
+        mtime_antes = destino.stat().st_mtime_ns
+        tamanho_antes = destino.stat().st_size
+
+        gravar_estado_geracao_davincerebrothers(
+            pasta,
+            {"status": "gerando", "erro": None, "cancelar": True},
+        )
+        import asyncio
+
+        asyncio.run(
+            gerar_video_projeto_davincerebrothers(
+                data_dir=data_dir_tmp,
+                projeto_id=projeto_id,
+                projeto=projeto_de_dict_davincerebrothers(corpo),
+            )
+        )
+
+        assert destino.is_file()
+        assert destino.stat().st_size == tamanho_antes
+        assert destino.read_bytes() == sentinela
+        assert destino.stat().st_mtime_ns == mtime_antes
+
+
+def test_gerar_sem_cues_retorna_400(data_dir_tmp) -> None:
+    with TestClient(app) as cliente:
+        criado = cliente.post("/api/projetos", json={"titulo": "Sem cues"})
+        assert criado.status_code == 200
+        corpo = criado.json()
+        r = cliente.post(f"/api/projetos/{corpo['id']}/gerar-video", json=corpo)
+        assert r.status_code == 400
+        pasta = _pasta_projeto(corpo["id"])
+        assert not (pasta / "exportacoes" / "video.mp4").exists()
+
+
+@precisa_ffmpeg
+def test_gerar_original_sem_wav_retorna_400_antes_do_mp4(data_dir_tmp, tmp_path) -> None:
+    with TestClient(app) as cliente:
+        corpo = _importar_fixture_2s(cliente, tmp_path, titulo="WAV ausente")
+        projeto_id = corpo["id"]
+        pasta = _pasta_projeto(projeto_id)
+        wav = caminho_wav_da_cue_davincerebrothers(pasta, corpo["cues"][0]["id"])
+        if wav.is_file():
+            wav.unlink()
+        destino = pasta / "exportacoes" / "video.mp4"
+        if destino.is_file():
+            destino.unlink()
+        r = cliente.post(f"/api/projetos/{projeto_id}/gerar-video", json=corpo)
+        assert r.status_code == 400
+        assert not destino.exists()
+
+
+@precisa_ffmpeg
+def test_tornar_atual_restaura_snapshot_sem_mudar_atual_se_copia_falhar(
+    data_dir_tmp, tmp_path
+) -> None:
+    with TestClient(app) as cliente:
+        corpo = _importar_fixture_2s(cliente, tmp_path, titulo="Tornar atual")
+        projeto_id = corpo["id"]
+        r = cliente.post(f"/api/projetos/{projeto_id}/gerar-video", json=corpo)
+        assert r.status_code == 200
+        _esperar_geracao_ociosa_davincerebrothers(cliente, projeto_id)
+
+        pasta = _pasta_projeto(projeto_id)
+        manifesto = json.loads((pasta / "versoes" / "manifesto.json").read_text(encoding="utf-8"))
+        assert manifesto["versao_atual_id"] == "v0001"
+
+        restaurar = cliente.post(f"/api/projetos/{projeto_id}/versoes/v0001/tornar-atual")
+        assert restaurar.status_code == 200
+        assert restaurar.json()["atual_id"] == "v0001"
+
+        (pasta / "versoes" / "v9999").mkdir(parents=True, exist_ok=True)
+        falha = cliente.post(f"/api/projetos/{projeto_id}/versoes/v9999/tornar-atual")
+        assert falha.status_code == 400
+        manifesto_depois = json.loads(
+            (pasta / "versoes" / "manifesto.json").read_text(encoding="utf-8")
+        )
+        assert manifesto_depois["versao_atual_id"] == "v0001"

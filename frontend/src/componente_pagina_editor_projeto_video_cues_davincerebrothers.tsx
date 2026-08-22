@@ -5,10 +5,17 @@ import { ComponenteListaCartoesCuesSortableDavincerebrothers } from "./component
 import { ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers } from "./componente_modal_origem_recorte_janela_fonte_davincerebrothers.tsx";
 import { ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers } from "./componente_player_video_controles_e_faixa_cues_davincerebrothers.tsx";
 import {
+  cancelarGeracaoVideoApiDavincerebrothers,
+  gerarVideoApiDavincerebrothers,
   importarFonteApiDavincerebrothers,
+  listarVersoesVideoApiDavincerebrothers,
+  montarUrlExportacaoLegendasProjetoDavincerebrothers,
+  montarUrlExportacaoVideoProjetoDavincerebrothers,
   obterProjetoApiDavincerebrothers,
   salvarProjetoApiDavincerebrothers,
+  tornarVersaoVideoAtualApiDavincerebrothers,
 } from "./modulo_api_projetos_editor_video_davincerebrothers.ts";
+import type { ListaVersoesUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
 import { montarUrlFonteVideoProjetoDavincerebrothers } from "./modulo_util_duracao_timeline_cues_davincerebrothers.ts";
 import {
   adicionarCueProvisoriaDavincerebrothers,
@@ -36,6 +43,11 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
   const [indiceSelecionado, setIndiceSelecionado] = useState<number | null>(null);
   const [indiceOrigem, setIndiceOrigem] = useState<number | null>(null);
   const [legendasLigadas, setLegendasLigadas] = useState(true);
+  const [versoes, setVersoes] = useState<ListaVersoesUiDavincerebrothers>({
+    atualId: null,
+    versoes: [],
+  });
+  const gerando = projeto?.geracao.status === "gerando";
 
   const sujo = Boolean(
     projeto && salvo && projetoEstaSujoDavincerebrothers(projeto, salvo),
@@ -47,6 +59,43 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
     }
     void carregarProjetoDavincerebrothers(id);
   }, [id]);
+
+  useEffect(() => {
+    if (!id || !gerando) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void (async () => {
+        try {
+          const detalhe = await obterProjetoApiDavincerebrothers(id);
+          setProjeto((atual) =>
+            atual
+              ? {
+                  ...atual,
+                  geracao: detalhe.geracao,
+                  versaoAtualId: detalhe.versaoAtualId,
+                }
+              : detalhe,
+          );
+          if (detalhe.geracao.status !== "gerando") {
+            setSalvo((atual) =>
+              atual
+                ? { ...atual, geracao: detalhe.geracao, versaoAtualId: detalhe.versaoAtualId }
+                : atual,
+            );
+            const lista = await listarVersoesVideoApiDavincerebrothers(id);
+            setVersoes(lista);
+            if (detalhe.geracao.status === "falhou") {
+              setErro(detalhe.geracao.erro || "Falha ao gerar o vídeo.");
+            }
+          }
+        } catch (e) {
+          setErro(e instanceof Error ? e.message : "Falha ao acompanhar a geração.");
+        }
+      })();
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [gerando, id]);
 
   useEffect(() => {
     function aoAntesDeSair(evento: BeforeUnloadEvent) {
@@ -65,6 +114,8 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
       const detalhe = await obterProjetoApiDavincerebrothers(idProjeto);
       setProjeto(detalhe);
       setSalvo(clonarProjetoDetalheDavincerebrothers(detalhe));
+      const lista = await listarVersoesVideoApiDavincerebrothers(idProjeto);
+      setVersoes(lista);
       setErro("");
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Falha ao carregar o projeto.");
@@ -118,7 +169,7 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
   }
 
   async function aoSalvarProjetoDavincerebrothers() {
-    if (!id || !projeto) {
+    if (!id || !projeto || gerando) {
       return;
     }
     try {
@@ -128,6 +179,56 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
       setErro("");
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Falha ao salvar o projeto.");
+    }
+  }
+
+  async function aoGerarVideoDavincerebrothers() {
+    if (!id || !projeto || gerando) {
+      return;
+    }
+    try {
+      const iniciado = await gerarVideoApiDavincerebrothers(id, projeto);
+      setProjeto(iniciado);
+      setSalvo(clonarProjetoDetalheDavincerebrothers(iniciado));
+      setErro("");
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Falha ao gerar o vídeo.");
+    }
+  }
+
+  async function aoCancelarGeracaoDavincerebrothers() {
+    if (!id) {
+      return;
+    }
+    try {
+      const atualizado = await cancelarGeracaoVideoApiDavincerebrothers(id);
+      setProjeto((atual) =>
+        atual
+          ? { ...atual, geracao: atualizado.geracao, versaoAtualId: atualizado.versaoAtualId }
+          : atualizado,
+      );
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Falha ao cancelar a geração.");
+    }
+  }
+
+  function aoBaixarExportacoesDavincerebrothers() {
+    if (!id) {
+      return;
+    }
+    window.open(montarUrlExportacaoVideoProjetoDavincerebrothers(id), "_blank");
+    window.open(montarUrlExportacaoLegendasProjetoDavincerebrothers(id), "_blank");
+  }
+
+  async function aoTornarVersaoAtualDavincerebrothers(versaoId: string) {
+    if (!id || !versaoId || gerando) {
+      return;
+    }
+    try {
+      await tornarVersaoVideoAtualApiDavincerebrothers(id, versaoId);
+      await carregarProjetoDavincerebrothers(id);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Falha ao restaurar a versão.");
     }
   }
 
@@ -312,6 +413,7 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
                 type="file"
                 multiple
                 accept=".mp4,.webm,.mkv,.mov,video/mp4,video/webm,video/quicktime"
+                disabled={gerando}
                 onChange={(evento) => {
                   void aoImportarVideosDavincerebrothers(evento.target.files);
                   evento.target.value = "";
@@ -320,14 +422,14 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
             </label>
             <button
               type="button"
-              disabled={projeto.fontes.length === 0}
+              disabled={gerando || projeto.fontes.length === 0}
               onClick={aoAdicionarCueDavincerebrothers}
             >
               Adicionar cue
             </button>
             <button
               type="button"
-              disabled={indiceSelecionado == null}
+              disabled={gerando || indiceSelecionado == null}
               onClick={aoPartirCueDavincerebrothers}
             >
               Partir
@@ -341,6 +443,7 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
             aoExcluirCue={aoExcluirCueDavincerebrothers}
             aoReordenarCues={aoReordenarCuesDavincerebrothers}
             aoAbrirOrigem={setIndiceOrigem}
+            desabilitado={gerando}
           />
         </div>
       </section>
@@ -353,16 +456,57 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
           borderTop: "1px solid #ddd",
         }}
       >
-        <button type="button" onClick={() => void aoSalvarProjetoDavincerebrothers()}>
+        <button
+          type="button"
+          disabled={gerando}
+          onClick={() => void aoSalvarProjetoDavincerebrothers()}
+        >
           Salvar projeto
         </button>
         {sujo ? <span>não salvo</span> : null}
-        <button type="button" disabled title="Em breve">
+        <button
+          type="button"
+          disabled={gerando}
+          onClick={() => void aoGerarVideoDavincerebrothers()}
+        >
           Gerar vídeo
         </button>
-        <button type="button" disabled>
+        <button
+          type="button"
+          disabled={!gerando}
+          onClick={() => void aoCancelarGeracaoDavincerebrothers()}
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          disabled={gerando || !projeto.versaoAtualId}
+          onClick={aoBaixarExportacoesDavincerebrothers}
+        >
           Baixar
         </button>
+        <label>
+          Versão
+          <select
+            aria-label="Versão do vídeo"
+            disabled={gerando || versoes.versoes.length === 0}
+            value={versoes.atualId ?? ""}
+            onChange={(evento) => {
+              const escolhida = evento.target.value;
+              if (escolhida && escolhida !== versoes.atualId) {
+                void aoTornarVersaoAtualDavincerebrothers(escolhida);
+              }
+            }}
+          >
+            {versoes.versoes.length === 0 ? <option value="">Sem versões</option> : null}
+            {versoes.versoes.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.id}
+              </option>
+            ))}
+          </select>
+        </label>
+        {gerando ? <span>gerando…</span> : null}
       </footer>
       {cueOrigem ? (
         <ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers
