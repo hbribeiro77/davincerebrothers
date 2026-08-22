@@ -8,6 +8,7 @@ import {
   mapearTempoTimelineParaCurrentTimeFonteDavincerebrothers,
   montarUrlFonteVideoProjetoDavincerebrothers,
   obterTextoOverlayCueNoTempoTimelineDavincerebrothers,
+  resolverIndiceCueParaTempoAposReconstruirListaDavincerebrothers,
   somarDuracaoTimelineCuesDavincerebrothers,
 } from "./modulo_util_duracao_timeline_cues_davincerebrothers.ts";
 
@@ -112,5 +113,35 @@ describe("montarUrlFonteVideoProjetoDavincerebrothers", () => {
 describe("formatarSegundosComoMmSsDavincerebrothers", () => {
   it("formata 65 segundos como 1:05", () => {
     expect(formatarSegundosComoMmSsDavincerebrothers(65)).toBe("1:05");
+  });
+});
+
+describe("resolverIndiceCueParaTempoAposReconstruirListaDavincerebrothers", () => {
+  it("após partir 0–10 em 0–5 e 5–10, t=7 aponta para o índice 1 sem seek", () => {
+    const cuesAposPartir = [
+      cue({
+        id: "primeira-metade",
+        inicioTimelineSegundos: 0,
+        fimTimelineSegundos: 5,
+        inicioVideoSegundos: 0,
+        fimVideoSegundos: 5,
+      }),
+      cue({
+        id: "segunda-metade",
+        inicioTimelineSegundos: 5,
+        fimTimelineSegundos: 10,
+        inicioVideoSegundos: 5,
+        fimVideoSegundos: 10,
+      }),
+    ];
+
+    const resolucao = resolverIndiceCueParaTempoAposReconstruirListaDavincerebrothers(
+      cuesAposPartir,
+      7,
+      0,
+    );
+
+    expect(resolucao.indice).toBe(1);
+    expect(resolucao.deveSeek).toBe(false);
   });
 });

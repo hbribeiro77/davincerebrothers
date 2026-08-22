@@ -8,6 +8,7 @@ import {
   mapearCurrentTimeFonteParaTempoTimelineDavincerebrothers,
   mapearTempoTimelineParaCurrentTimeFonteDavincerebrothers,
   obterTextoOverlayCueNoTempoTimelineDavincerebrothers,
+  resolverIndiceCueParaTempoAposReconstruirListaDavincerebrothers,
   somarDuracaoTimelineCuesDavincerebrothers,
 } from "./modulo_util_duracao_timeline_cues_davincerebrothers.ts";
 
@@ -133,7 +134,11 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
   const cuesRef = useRef(cues);
   cuesRef.current = cues;
   const indiceCueAtivaRef = useRef(indiceCueAtiva);
-  indiceCueAtivaRef.current = indiceCueAtiva;
+  const indiceCueAtivaPropAnteriorRef = useRef(indiceCueAtiva);
+  if (indiceCueAtivaPropAnteriorRef.current !== indiceCueAtiva) {
+    indiceCueAtivaRef.current = indiceCueAtiva;
+    indiceCueAtivaPropAnteriorRef.current = indiceCueAtiva;
+  }
   const aoClicarCueRef = useRef(aoClicarCue);
   aoClicarCueRef.current = aoClicarCue;
   const tempoAtualRef = useRef(tempoAtualSegundos);
@@ -231,6 +236,23 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
   ]);
 
   useEffect(() => {
+    const lista = cues;
+    const resolucao = resolverIndiceCueParaTempoAposReconstruirListaDavincerebrothers(
+      lista,
+      tempoAtualRef.current,
+      indiceCueAtivaRef.current,
+    );
+    if (resolucao.indice < 0 || resolucao.indice === indiceCueAtivaRef.current) {
+      return;
+    }
+    if (resolucao.deveSeek) {
+      return;
+    }
+    indiceCueAtivaRef.current = resolucao.indice;
+    aoClicarCueRef.current(resolucao.indice);
+  }, [cues]);
+
+  useEffect(() => {
     const video = videoMontado;
     if (!video) {
       return;
@@ -241,7 +263,20 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
         return;
       }
       const lista = cuesRef.current;
-      const indice = indiceCueAtivaRef.current;
+      if (lista.length === 0) {
+        return;
+      }
+      const indiceSelecionado = indiceCueAtivaRef.current;
+      const cueTentativa = lista[indiceSelecionado] ?? lista[0];
+      const tempoTentativa = mapearCurrentTimeFonteParaTempoTimelineDavincerebrothers(
+        cueTentativa,
+        video.currentTime,
+      );
+      const indiceNoTempo = encontrarIndiceCueNoTempoTimelineDavincerebrothers(
+        lista,
+        tempoTentativa,
+      );
+      const indice = indiceNoTempo >= 0 ? indiceNoTempo : indiceSelecionado;
       const cue = lista[indice];
       if (!cue) {
         return;
@@ -273,6 +308,10 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
         queriaTocarRef.current = false;
         video.pause();
         return;
+      }
+      if (indice !== indiceSelecionado) {
+        indiceCueAtivaRef.current = indice;
+        aoClicarCueRef.current(indice);
       }
       const limitado = Math.max(cue.inicioTimelineSegundos, Math.min(tempo, cue.fimTimelineSegundos));
       setTempoAtualSegundos(limitado);

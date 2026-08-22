@@ -52,6 +52,36 @@ export function encontrarIndiceCueNoTempoTimelineDavincerebrothers(
   return -1;
 }
 
+export type ResolucaoIndiceCueAposReconstruirListaDavincerebrothers = {
+  indice: number;
+  deveSeek: boolean;
+};
+
+export function resolverIndiceCueParaTempoAposReconstruirListaDavincerebrothers(
+  cues: CueIntervaloTimelineDavincerebrothers[],
+  tempoTimelineSegundos: number,
+  indiceSelecionado: number,
+): ResolucaoIndiceCueAposReconstruirListaDavincerebrothers {
+  const indiceNoTempo = encontrarIndiceCueNoTempoTimelineDavincerebrothers(
+    cues,
+    tempoTimelineSegundos,
+  );
+  if (indiceNoTempo < 0) {
+    return { indice: indiceSelecionado, deveSeek: false };
+  }
+  const cueSelecionada = cues[indiceSelecionado];
+  const tempoDentroSelecionada =
+    cueSelecionada != null &&
+    ((tempoTimelineSegundos >= cueSelecionada.inicioTimelineSegundos &&
+      tempoTimelineSegundos < cueSelecionada.fimTimelineSegundos) ||
+      (indiceSelecionado === cues.length - 1 &&
+        tempoTimelineSegundos >= cueSelecionada.fimTimelineSegundos));
+  if (tempoDentroSelecionada) {
+    return { indice: indiceSelecionado, deveSeek: false };
+  }
+  return { indice: indiceNoTempo, deveSeek: false };
+}
+
 export function obterTextoOverlayCueNoTempoTimelineDavincerebrothers(
   cues: CueComTextoTimelineDavincerebrothers[],
   tempoSegundos: number,
