@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import wave
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from davincerebrothers_backend.modulo_estado_geracao_video_projeto_davincerebrot
 )
 from davincerebrothers_backend.modulo_extrair_wav_janela_fonte_cue_davincerebrothers import (
     extrair_wav_da_janela_fonte_davincerebrothers,
+    stderr_indica_video_sem_audio_davincerebrothers,
 )
 from davincerebrothers_backend.modulo_ffmpeg_executar_e_extrair_audio_davincerebrothers import (
     CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS,
@@ -25,6 +27,7 @@ from davincerebrothers_backend.modulo_ffmpeg_montar_video_por_segmentos_retarget
     montar_video_por_segmentos_retarget_audio_via_ffmpeg_davincerebrothers,
 )
 from davincerebrothers_backend.modulo_gerar_vtt_derivado_cues_projeto_davincerebrothers import (
+    NOME_ARQUIVO_VTT_DERIVADO_EXPORTACAO_DAVINCEREBROTHERS,
     gravar_vtt_derivado_exportacao_davincerebrothers,
 )
 from davincerebrothers_backend.modulo_modelo_projeto_json_davincerebrothers import (
@@ -52,11 +55,15 @@ from davincerebrothers_backend.modulo_preferencias_encode_video_davincerebrother
 )
 
 NOME_ARQUIVO_VIDEO_TMP_EXPORTACAO_DAVINCEREBROTHERS = "video.mp4.tmp"
+# WAVs em staging: precisam ficar fora do glob de órfãos `cue_*.wav`.
+SUFIXO_WAV_TEMPORARIO_DE_EXTRACAO_DAVINCEREBROTHERS = ".tmp.wav"
 # O silêncio precisa nascer no mesmo formato do áudio extraído da fonte; ver C1.
 _SAMPLE_RATE_SILENCIO_HZ = SAMPLE_RATE_AUDIO_PROJETO_HZ_DAVINCEREBROTHERS
 _CANAIS_SILENCIO = CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS
 _LARGURA_AMOSTRA_SILENCIO_BYTES = 2
 _EPS_JANELA_SEGUNDOS = 0.05
+
+_log = logging.getLogger(__name__)
 
 
 class ErroValidacaoGeracaoVideoDavincerebrothers(ValueError):
@@ -109,54 +116,113 @@ def _janela_video_cue_diferiu_davincerebrothers(
     )
 
 
+def _e_wav_temporario_de_extracao_davincerebrothers(caminho: Path) -> bool:
+    return caminho.name.endswith(SUFIXO_WAV_TEMPORARIO_DE_EXTRACAO_DAVINCEREBROTHERS)
+
+
 def _apagar_wavs_orfaos_e_de_silencio_davincerebrothers(
     pasta_projeto: Path,
     cues: list[CueProjetoDavincerebrothers],
 ) -> None:
+    """Coleta de lixo do `audio/`: roda depois do commit, então falha aqui não é fatal."""
     ids_vivos = {cue.id for cue in cues}
+    descartaveis: list[Path] = []
     pasta_audio = pasta_projeto / "audio"
     if pasta_audio.is_dir():
         for wav in pasta_audio.glob("cue_*.wav"):
-            cue_id = wav.name[len("cue_") : -len(".wav")]
-            if cue_id not in ids_vivos:
-                wav.unlink()
+            if _e_wav_temporario_de_extracao_davincerebrothers(wav):
+                continue
+            if wav.name[len("cue_") : -len(".wav")] not in ids_vivos:
+                descartaveis.append(wav)
     for cue in cues:
         if cue.audio == "silencio" or cue.sem_narracao:
-            caminho = caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue.id)
-            if caminho.is_file():
-                caminho.unlink()
+            descartaveis.append(caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue.id))
+    for caminho in descartaveis:
+        try:
+            caminho.unlink(missing_ok=True)
+        except OSError:
+            _log.warning("Não foi possível apagar o WAV %s", caminho, exc_info=True)
 
 
-async def _reextrair_wavs_quando_janela_origem_mudou_davincerebrothers(
+@dataclass(frozen=True)
+class _ReextracaoWavPendenteDavincerebrothers:
+    caminho_temporario: Path
+    caminho_final: Path
+
+
+def _caminho_wav_temporario_de_extracao_da_cue_davincerebrothers(
+    pasta_projeto: Path, cue_id: str
+) -> Path:
+    wav = caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue_id)
+    return wav.with_name(f"{wav.stem}.reextrair{SUFIXO_WAV_TEMPORARIO_DE_EXTRACAO_DAVINCEREBROTHERS}")
+
+
+def _descartar_reextracoes_pendentes_davincerebrothers(
+    pendentes: list[_ReextracaoWavPendenteDavincerebrothers],
+) -> None:
+    for item in pendentes:
+        try:
+            item.caminho_temporario.unlink(missing_ok=True)
+        except OSError:
+            _log.warning("Não foi possível apagar o WAV temporário %s", item.caminho_temporario)
+
+
+async def _reextrair_wavs_para_temporarios_quando_janela_origem_mudou_davincerebrothers(
     pasta_projeto: Path,
     cues_antigas: list[CueProjetoDavincerebrothers],
     cues_novas: list[CueProjetoDavincerebrothers],
-) -> None:
+) -> tuple[
+    list[_ReextracaoWavPendenteDavincerebrothers],
+    list[CueProjetoDavincerebrothers],
+]:
+    """Extrai só para `.tmp.wav`, sem tocar em nada que já existia.
+
+    Devolve as renomeações a confirmar e as cues resultantes: uma cue cuja fonte não
+    tem stream de áudio volta como `silencio` em vez de derrubar o save inteiro.
+    """
     antigas_por_id = {cue.id: cue for cue in cues_antigas}
     pasta_fontes = pasta_projeto / "fontes"
-    for cue in cues_novas:
-        if cue.audio != "original":
-            continue
-        if not _janela_video_cue_diferiu_davincerebrothers(antigas_por_id.get(cue.id), cue):
-            continue
-        caminho_fonte = resolver_caminho_arquivo_fonte_por_id_davincerebrothers(
-            pasta_fontes,
-            cue.id_fonte_video,
-        )
-        caminho_wav = caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue.id)
-        caminho_tmp = caminho_wav.with_name(f"{caminho_wav.stem}.reextrair.tmp.wav")
-        try:
-            await extrair_wav_da_janela_fonte_davincerebrothers(
-                caminho_video=caminho_fonte,
-                inicio=cue.inicio_video_segundos,
-                fim=cue.fim_video_segundos,
-                caminho_wav=caminho_tmp,
+    pendentes: list[_ReextracaoWavPendenteDavincerebrothers] = []
+    resultado: list[CueProjetoDavincerebrothers] = []
+    try:
+        for cue in cues_novas:
+            precisa_reextrair = cue.audio == "original" and _janela_video_cue_diferiu_davincerebrothers(
+                antigas_por_id.get(cue.id), cue
             )
-            caminho_tmp.replace(caminho_wav)
-        except ErroFfmpegDavincerebrothers:
-            if caminho_tmp.is_file():
-                caminho_tmp.unlink()
-            raise
+            if not precisa_reextrair:
+                resultado.append(cue)
+                continue
+            caminho_fonte = resolver_caminho_arquivo_fonte_por_id_davincerebrothers(
+                pasta_fontes,
+                cue.id_fonte_video,
+            )
+            caminho_tmp = _caminho_wav_temporario_de_extracao_da_cue_davincerebrothers(
+                pasta_projeto, cue.id
+            )
+            try:
+                await extrair_wav_da_janela_fonte_davincerebrothers(
+                    caminho_video=caminho_fonte,
+                    inicio=cue.inicio_video_segundos,
+                    fim=cue.fim_video_segundos,
+                    caminho_wav=caminho_tmp,
+                )
+            except ErroFfmpegDavincerebrothers as exc:
+                caminho_tmp.unlink(missing_ok=True)
+                if not stderr_indica_video_sem_audio_davincerebrothers(str(exc)):
+                    raise
+                resultado.append(replace(cue, audio="silencio", sem_narracao=True))
+                continue
+            pendentes.append(
+                _ReextracaoWavPendenteDavincerebrothers(
+                    caminho_temporario=caminho_tmp,
+                    caminho_final=caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue.id),
+                )
+            )
+            resultado.append(cue)
+    except Exception:
+        _descartar_reextracoes_pendentes_davincerebrothers(pendentes)
+        raise
+    return pendentes, resultado
 
 
 def aplicar_encode_do_corpo_davincerebrothers(
@@ -172,22 +238,59 @@ def aplicar_encode_do_corpo_davincerebrothers(
     )
 
 
+def _conteudo_ou_none_davincerebrothers(caminho: Path) -> bytes | None:
+    return caminho.read_bytes() if caminho.is_file() else None
+
+
+def _restaurar_conteudo_davincerebrothers(caminho: Path, conteudo: bytes | None) -> None:
+    try:
+        if conteudo is None:
+            caminho.unlink(missing_ok=True)
+        else:
+            caminho.write_bytes(conteudo)
+    except OSError:
+        _log.warning("Não foi possível restaurar %s", caminho, exc_info=True)
+
+
 async def persistir_projeto_como_patch_davincerebrothers(
     *,
     pasta_projeto: Path,
     projeto: ProjetoDavincerebrothers,
     cues_antigas: list[CueProjetoDavincerebrothers],
 ) -> ProjetoDavincerebrothers:
+    """Persiste cues + WAVs sem deixar disco e `projeto.json` em desacordo.
+
+    Ordem: extrair para temporários, gravar `projeto.json`/VTT, confirmar as
+    renomeações e só então apagar WAVs órfãos. Se algo falhar antes do commit,
+    nada que já existia é tocado; se uma renomeação falhar, `projeto.json` volta
+    ao conteúdo anterior para que o próximo save volte a re-extrair a janela.
+    """
     projeto.cues = empacotar_cues_timeline_sem_gaps_davincerebrothers(
         [alinhar_audio_e_sem_narracao_cue_davincerebrothers(cue) for cue in projeto.cues]
     )
-    projeto.atualizado_em = _agora_utc_iso_davincerebrothers()
-    _apagar_wavs_orfaos_e_de_silencio_davincerebrothers(pasta_projeto, projeto.cues)
-    await _reextrair_wavs_quando_janela_origem_mudou_davincerebrothers(
+    pendentes, cues = await _reextrair_wavs_para_temporarios_quando_janela_origem_mudou_davincerebrothers(
         pasta_projeto, cues_antigas, projeto.cues
     )
-    gravar_projeto_json_davincerebrothers(pasta_projeto, projeto)
-    gravar_vtt_derivado_exportacao_davincerebrothers(pasta_projeto, projeto.cues)
+    projeto.cues = cues
+    projeto.atualizado_em = _agora_utc_iso_davincerebrothers()
+
+    caminho_json = pasta_projeto / "projeto.json"
+    caminho_vtt = (
+        pasta_projeto / "exportacoes" / NOME_ARQUIVO_VTT_DERIVADO_EXPORTACAO_DAVINCEREBROTHERS
+    )
+    json_anterior = _conteudo_ou_none_davincerebrothers(caminho_json)
+    vtt_anterior = _conteudo_ou_none_davincerebrothers(caminho_vtt)
+    try:
+        gravar_projeto_json_davincerebrothers(pasta_projeto, projeto)
+        gravar_vtt_derivado_exportacao_davincerebrothers(pasta_projeto, projeto.cues)
+        for item in pendentes:
+            item.caminho_temporario.replace(item.caminho_final)
+    except Exception:
+        _restaurar_conteudo_davincerebrothers(caminho_json, json_anterior)
+        _restaurar_conteudo_davincerebrothers(caminho_vtt, vtt_anterior)
+        _descartar_reextracoes_pendentes_davincerebrothers(pendentes)
+        raise
+    _apagar_wavs_orfaos_e_de_silencio_davincerebrothers(pasta_projeto, projeto.cues)
     return projeto
 
 

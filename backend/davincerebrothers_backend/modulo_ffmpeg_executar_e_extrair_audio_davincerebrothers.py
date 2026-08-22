@@ -59,16 +59,21 @@ async def extrair_audio_wav_de_video_para_caminho(
     caminho_video: Path,
     caminho_audio_wav: Path,
     forcar_mono: bool = True,
+    inicio_segundos: float = 0.0,
+    duracao_segundos: float | None = None,
 ) -> None:
+    """Extrai áudio para WAV. Com janela, `-ss`/`-t` evitam decodificar o arquivo inteiro."""
     caminho_audio_wav.parent.mkdir(parents=True, exist_ok=True)
-    args: list[str] = [
-        "-y",
-        "-i",
-        str(caminho_video),
-        "-vn",
-        "-acodec",
-        "pcm_s16le",
-    ]
+    inicio = max(0.0, float(inicio_segundos))
+    args: list[str] = ["-y", "-accurate_seek"]
+    if inicio > 0:
+        args.extend(["-ss", f"{inicio:.3f}"])
+    args.extend(["-i", str(caminho_video)])
+    if duracao_segundos is not None:
+        if float(duracao_segundos) <= 0:
+            raise ErroFfmpegDavincerebrothers("Duração da janela de áudio deve ser positiva.")
+        args.extend(["-t", f"{float(duracao_segundos):.3f}"])
+    args.extend(["-vn", "-acodec", "pcm_s16le"])
     if forcar_mono:
         args.extend(["-ar", "16000", "-ac", "1"])
     else:
@@ -82,30 +87,3 @@ async def extrair_audio_wav_de_video_para_caminho(
         )
     args.append(str(caminho_audio_wav))
     await executar_ffmpeg_com_argumentos(args)
-
-
-async def extrair_trecho_wav_de_arquivo_wav_por_inicio_e_duracao_segundos_para_caminho(
-    *,
-    caminho_wav_entrada: Path,
-    inicio_segundos: float,
-    duracao_segundos: float,
-    caminho_wav_saida: Path,
-) -> None:
-    if duracao_segundos <= 0:
-        raise ErroFfmpegDavincerebrothers("Duração do trecho WAV deve ser positiva.")
-    caminho_wav_saida.parent.mkdir(parents=True, exist_ok=True)
-    ini = max(0.0, float(inicio_segundos))
-    await executar_ffmpeg_com_argumentos(
-        [
-            "-y",
-            "-ss",
-            f"{ini:.3f}",
-            "-i",
-            str(caminho_wav_entrada),
-            "-t",
-            f"{float(duracao_segundos):.3f}",
-            "-c",
-            "copy",
-            str(caminho_wav_saida),
-        ]
-    )
