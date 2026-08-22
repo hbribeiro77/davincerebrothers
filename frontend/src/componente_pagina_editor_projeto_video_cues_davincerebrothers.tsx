@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { ComponenteListaCartoesCuesSortableDavincerebrothers } from "./componente_lista_cartoes_cues_sortable_davincerebrothers.tsx";
+import { ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers } from "./componente_player_video_controles_e_faixa_cues_davincerebrothers.tsx";
 import {
   importarFonteApiDavincerebrothers,
   obterProjetoApiDavincerebrothers,
   salvarProjetoApiDavincerebrothers,
 } from "./modulo_api_projetos_editor_video_davincerebrothers.ts";
+import { montarUrlFonteVideoProjetoDavincerebrothers } from "./modulo_util_duracao_timeline_cues_davincerebrothers.ts";
 import {
   adicionarCueProvisoriaDavincerebrothers,
   empacotarCuesTimelineSemGapsDavincerebrothers,
@@ -22,32 +24,15 @@ function clonarProjetoDetalheDavincerebrothers(
   return structuredClone(projeto);
 }
 
-function indiceCueAtivaPeloTempoTimelineDavincerebrothers(
-  cues: ProjetoDetalheUiDavincerebrothers["cues"],
-  tempoSegundos: number,
-): number {
-  const indice = cues.findIndex(
-    (cue) =>
-      tempoSegundos >= cue.inicioTimelineSegundos && tempoSegundos < cue.fimTimelineSegundos,
-  );
-  if (indice >= 0) {
-    return indice;
-  }
-  const ultimo = cues.length - 1;
-  if (ultimo >= 0 && tempoSegundos >= cues[ultimo].fimTimelineSegundos) {
-    return ultimo;
-  }
-  return -1;
-}
-
 export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [projeto, setProjeto] = useState<ProjetoDetalheUiDavincerebrothers | null>(null);
   const [salvo, setSalvo] = useState<ProjetoDetalheUiDavincerebrothers | null>(null);
   const [erro, setErro] = useState("");
   const [indiceSelecionado, setIndiceSelecionado] = useState<number | null>(null);
-  const [tempoVideoSegundos, setTempoVideoSegundos] = useState(0);
+  const [legendasLigadas, setLegendasLigadas] = useState(true);
 
   const sujo = Boolean(
     projeto && salvo && projetoEstaSujoDavincerebrothers(projeto, salvo),
@@ -89,18 +74,23 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
     setProjeto((atual) => (atual ? { ...atual, cues: novasCues } : atual));
   }
 
-  const urlVideo = useMemo(() => {
+  const indiceCueAtiva =
+    projeto && projeto.cues.length > 0
+      ? indiceSelecionado != null && projeto.cues[indiceSelecionado]
+        ? indiceSelecionado
+        : 0
+      : -1;
+
+  const urlVideoSrc = useMemo(() => {
     if (!id || !projeto) {
       return "";
     }
-    const idFonte = projeto.fontes[0]?.id || projeto.cues[0]?.idFonteVideo;
-    return idFonte ? `/api/projetos/${id}/fontes/${idFonte}` : "";
-  }, [id, projeto]);
-
-  const indiceCueAtiva = projeto
-    ? indiceCueAtivaPeloTempoTimelineDavincerebrothers(projeto.cues, tempoVideoSegundos)
-    : -1;
-  const textoOverlay = indiceCueAtiva >= 0 && projeto ? projeto.cues[indiceCueAtiva].texto : "";
+    const idFonteAtiva =
+      (indiceCueAtiva >= 0 ? projeto.cues[indiceCueAtiva]?.idFonteVideo : "") ||
+      projeto.fontes[0]?.id ||
+      "";
+    return idFonteAtiva ? montarUrlFonteVideoProjetoDavincerebrothers(id, idFonteAtiva) : "";
+  }, [id, indiceCueAtiva, projeto]);
 
   function aoVoltarDavincerebrothers() {
     if (sujo && !window.confirm("Sair sem salvar?")) {
@@ -261,35 +251,26 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
           flex: 1,
         }}
       >
-        <div style={{ position: "relative", background: "#111" }}>
-          {urlVideo ? (
-            <video
-              src={urlVideo}
-              controls
-              style={{ width: "100%", maxHeight: "70vh" }}
-              onTimeUpdate={(evento) => setTempoVideoSegundos(evento.currentTarget.currentTime)}
-            />
-          ) : (
-            <p style={{ color: "#fff", padding: "1rem" }}>Importe um vídeo para visualizar.</p>
-          )}
-          {textoOverlay ? (
-            <p
-              style={{
-                position: "absolute",
-                left: "50%",
-                bottom: "3rem",
-                transform: "translateX(-50%)",
-                margin: 0,
-                padding: "0.35rem 0.75rem",
-                background: "rgba(0,0,0,0.65)",
-                color: "#fff",
-                maxWidth: "90%",
-                textAlign: "center",
-              }}
-            >
-              {textoOverlay}
-            </p>
-          ) : null}
+        <div>
+          <div className="dv-editor-player-cabecalho">
+            <p className="dv-editor-player-cabecalho-titulo">Vídeo</p>
+            <label className="dv-editor-toggle-legendas">
+              <input
+                type="checkbox"
+                checked={legendasLigadas}
+                onChange={(evento) => setLegendasLigadas(evento.target.checked)}
+              />
+              Legendas no vídeo
+            </label>
+          </div>
+          <ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers
+            urlVideoSrc={urlVideoSrc}
+            videoRef={videoRef}
+            cues={projeto.cues}
+            indiceCueAtiva={indiceCueAtiva}
+            aoClicarCue={setIndiceSelecionado}
+            legendasLigadas={legendasLigadas}
+          />
         </div>
         <div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>

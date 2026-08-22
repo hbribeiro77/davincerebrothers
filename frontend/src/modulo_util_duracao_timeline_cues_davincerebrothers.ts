@@ -1,0 +1,75 @@
+export type CueIntervaloTimelineDavincerebrothers = {
+  inicioTimelineSegundos: number;
+  fimTimelineSegundos: number;
+};
+
+export type CueJanelaFonteDavincerebrothers = CueIntervaloTimelineDavincerebrothers & {
+  inicioVideoSegundos: number;
+  fimVideoSegundos: number;
+};
+
+export type CueComTextoTimelineDavincerebrothers = CueIntervaloTimelineDavincerebrothers & {
+  texto: string;
+};
+
+export function somarDuracaoTimelineCuesDavincerebrothers(
+  cues: CueIntervaloTimelineDavincerebrothers[],
+): number {
+  return cues.reduce(
+    (soma, cue) => soma + Math.max(0, cue.fimTimelineSegundos - cue.inicioTimelineSegundos),
+    0,
+  );
+}
+
+export function mapearTempoTimelineParaCurrentTimeFonteDavincerebrothers(
+  cue: CueJanelaFonteDavincerebrothers,
+  tempoTimelineSegundos: number,
+): number {
+  return cue.inicioVideoSegundos + (tempoTimelineSegundos - cue.inicioTimelineSegundos);
+}
+
+export function mapearCurrentTimeFonteParaTempoTimelineDavincerebrothers(
+  cue: CueJanelaFonteDavincerebrothers,
+  currentTimeFonteSegundos: number,
+): number {
+  return cue.inicioTimelineSegundos + (currentTimeFonteSegundos - cue.inicioVideoSegundos);
+}
+
+export function encontrarIndiceCueNoTempoTimelineDavincerebrothers(
+  cues: CueIntervaloTimelineDavincerebrothers[],
+  tempoSegundos: number,
+): number {
+  const indice = cues.findIndex(
+    (cue) => tempoSegundos >= cue.inicioTimelineSegundos && tempoSegundos < cue.fimTimelineSegundos,
+  );
+  if (indice >= 0) {
+    return indice;
+  }
+  const ultimo = cues.length - 1;
+  if (ultimo >= 0 && tempoSegundos >= cues[ultimo].fimTimelineSegundos) {
+    return ultimo;
+  }
+  return -1;
+}
+
+export function obterTextoOverlayCueNoTempoTimelineDavincerebrothers(
+  cues: CueComTextoTimelineDavincerebrothers[],
+  tempoSegundos: number,
+): string {
+  const indice = encontrarIndiceCueNoTempoTimelineDavincerebrothers(cues, tempoSegundos);
+  return indice >= 0 ? cues[indice].texto : "";
+}
+
+export function montarUrlFonteVideoProjetoDavincerebrothers(
+  idProjeto: string,
+  idFonte: string,
+): string {
+  return `/api/projetos/${encodeURIComponent(idProjeto)}/fontes/${encodeURIComponent(idFonte)}`;
+}
+
+export function formatarSegundosComoMmSsDavincerebrothers(segundos: number): string {
+  const s = Math.max(0, Math.floor(segundos));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, "0")}`;
+}
