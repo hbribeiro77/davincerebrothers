@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import mimetypes
 import uuid
-from dataclasses import replace
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,16 +26,14 @@ from davincerebrothers_backend.modulo_ffmpeg_executar_e_extrair_audio_davincereb
 )
 from davincerebrothers_backend.modulo_gerar_vtt_derivado_cues_projeto_davincerebrothers import (
     NOME_ARQUIVO_VTT_DERIVADO_EXPORTACAO_DAVINCEREBROTHERS,
-    gravar_vtt_derivado_exportacao_davincerebrothers,
 )
 from davincerebrothers_backend.modulo_modelo_projeto_json_davincerebrothers import (
     CueProjetoDavincerebrothers,
-    EncodeProjetoDavincerebrothers,
     ProjetoDavincerebrothers,
     projeto_para_dict_davincerebrothers,
 )
-from davincerebrothers_backend.modulo_partir_e_empacotar_cues_timeline_projeto_davincerebrothers import (
-    empacotar_cues_timeline_sem_gaps_davincerebrothers,
+from davincerebrothers_backend.modulo_modelos_corpos_requisicao_salvar_e_gerar_projeto_davincerebrothers import (
+    CorpoSalvarOuGerarProjetoDavincerebrothers,
 )
 from davincerebrothers_backend.modulo_obter_duracao_midia_segundos_via_ffprobe_davincerebrothers import (
     obter_duracao_video_segundos_via_ffprobe_davincerebrothers,
@@ -51,8 +50,14 @@ from davincerebrothers_backend.modulo_persistencia_fontes_midia_projeto_davincer
 )
 from davincerebrothers_backend.modulo_estado_geracao_video_projeto_davincerebrothers import (
     gravar_estado_geracao_davincerebrothers,
-    ler_estado_geracao_davincerebrothers,
-    pedir_cancelamento_geracao_davincerebrothers,
+)
+from davincerebrothers_backend.modulo_supervisao_tarefas_geracao_video_projeto_davincerebrothers import (
+    cancelar_e_esquecer_tarefas_geracao_video_davincerebrothers,
+    forcar_cancelamento_e_ocioso_sem_tarefa_viva_davincerebrothers,
+    geracao_em_andamento_para_projeto_davincerebrothers,
+    ler_estado_geracao_sem_travar_em_gerando_davincerebrothers,
+    registrar_tarefa_geracao_video_projeto_davincerebrothers,
+    resetar_geracoes_travadas_sem_tarefa_viva_davincerebrothers,
 )
 from davincerebrothers_backend.modulo_ffmpeg_montar_video_por_segmentos_retarget_audio_davincerebrothers import (
     NOME_ARQUIVO_VIDEO_EXPORTACAO_MP4_DAVINCEREBROTHERS,
@@ -82,7 +87,16 @@ EXTENSOES_VIDEO_DAVINCEREBROTHERS = {".mp4", ".webm", ".mkv", ".mov"}
 TETO_UPLOAD_BYTES_DAVINCEREBROTHERS = 2 * 1024**3
 MENSAGEM_FFMPEG_AUSENTE_DAVINCEREBROTHERS = "ffmpeg/ffprobe não encontrados no PATH."
 
-app = FastAPI(title="Davincerebrothers")
+@asynccontextmanager
+async def _ciclo_de_vida_api_davincerebrothers(_app: FastAPI) -> AsyncIterator[None]:
+    resetar_geracoes_travadas_sem_tarefa_viva_davincerebrothers(
+        obter_diretorio_dados_davincerebrothers()
+    )
+    yield
+    cancelar_e_esquecer_tarefas_geracao_video_davincerebrothers()
+
+
+app = FastAPI(title="Davincerebrothers", lifespan=_ciclo_de_vida_api_davincerebrothers)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3070", "http://127.0.0.1:3070"],
@@ -110,102 +124,38 @@ def _corpo_projeto_com_fontes_davincerebrothers(data_dir: Path, projeto: Projeto
         **projeto_para_dict_davincerebrothers(projeto),
         "fontes": [item_fonte_para_dict_davincerebrothers(item) for item in fontes],
         "ffmpeg_disponivel": ffmpeg_esta_disponivel_davincerebrothers(),
-        "geracao": ler_estado_geracao_davincerebrothers(pasta),
+        "geracao": ler_estado_geracao_sem_travar_em_gerando_davincerebrothers(pasta, projeto.id),
         "versao_atual_id": ler_versao_atual_id_davincerebrothers(pasta),
     }
 
 
-async def _rodar_geracao_video_em_background_davincerebrothers(
-    data_dir: Path,
-    projeto_id: str,
-    projeto: ProjetoDavincerebrothers,
-) -> None:
-    try:
-        await gerar_video_projeto_davincerebrothers(
-            data_dir=data_dir,
-            projeto_id=projeto_id,
-            projeto=projeto,
+def _recusar_se_geracao_em_andamento_davincerebrothers(pasta_projeto: Path, projeto_id: str) -> None:
+    """A geração lê e reescreve `projeto.json` e os WAVs; mutação concorrente os corromperia."""
+    if geracao_em_andamento_para_projeto_davincerebrothers(pasta_projeto, projeto_id):
+        raise HTTPException(
+            status_code=409,
+            detail="Geração de vídeo em andamento; aguarde ou cancele antes de alterar o projeto.",
         )
-    except Exception:
-        return
 
 
-def _alinhar_audio_e_sem_narracao_cue_davincerebrothers(
-    cue: CueProjetoDavincerebrothers,
-) -> CueProjetoDavincerebrothers:
-    audio = (cue.audio or "").strip()
-    if audio == "tts":
-        raise HTTPException(status_code=400, detail="TTS ainda não está no MVP.")
-    if audio == "silencio":
-        return replace(cue, audio="silencio", sem_narracao=True)
-    if audio == "original":
-        return replace(cue, audio="original", sem_narracao=False)
-    return cue
-
-
-def _janela_video_cue_diferiu_davincerebrothers(
-    antiga: CueProjetoDavincerebrothers | None,
-    nova: CueProjetoDavincerebrothers,
-) -> bool:
-    if antiga is None:
-        return True
-    return (
-        abs(antiga.inicio_video_segundos - nova.inicio_video_segundos) > 1e-3
-        or abs(antiga.fim_video_segundos - nova.fim_video_segundos) > 1e-3
-    )
-
-
-async def _reextrair_wavs_quando_janela_origem_mudou_davincerebrothers(
+async def _persistir_projeto_ou_400_davincerebrothers(
+    *,
     pasta_projeto: Path,
+    projeto: ProjetoDavincerebrothers,
     cues_antigas: list[CueProjetoDavincerebrothers],
-    cues_novas: list[CueProjetoDavincerebrothers],
-) -> None:
-    antigas_por_id = {cue.id: cue for cue in cues_antigas}
-    pasta_fontes = pasta_projeto / "fontes"
-    for cue in cues_novas:
-        if cue.audio != "original":
-            continue
-        if not _janela_video_cue_diferiu_davincerebrothers(antigas_por_id.get(cue.id), cue):
-            continue
-        try:
-            caminho_fonte = resolver_caminho_arquivo_fonte_por_id_davincerebrothers(
-                pasta_fontes,
-                cue.id_fonte_video,
-            )
-        except ErroFonteMidiaDavincerebrothers as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        caminho_wav = caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue.id)
-        caminho_tmp = caminho_wav.with_name(f"{caminho_wav.stem}.reextrair.tmp.wav")
-        try:
-            await extrair_wav_da_janela_fonte_davincerebrothers(
-                caminho_video=caminho_fonte,
-                inicio=cue.inicio_video_segundos,
-                fim=cue.fim_video_segundos,
-                caminho_wav=caminho_tmp,
-            )
-            caminho_tmp.replace(caminho_wav)
-        except ErroFfmpegDavincerebrothers as exc:
-            if caminho_tmp.is_file():
-                caminho_tmp.unlink()
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-def _apagar_wavs_orfaos_e_de_silencio_davincerebrothers(
-    pasta_projeto: Path,
-    cues: list[CueProjetoDavincerebrothers],
-) -> None:
-    ids_vivos = {cue.id for cue in cues}
-    pasta_audio = pasta_projeto / "audio"
-    if pasta_audio.is_dir():
-        for wav in pasta_audio.glob("cue_*.wav"):
-            cue_id = wav.name[len("cue_") : -len(".wav")]
-            if cue_id not in ids_vivos:
-                wav.unlink()
-    for cue in cues:
-        if cue.audio == "silencio" or cue.sem_narracao:
-            caminho = caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue.id)
-            if caminho.is_file():
-                caminho.unlink()
+) -> ProjetoDavincerebrothers:
+    try:
+        return await persistir_projeto_como_patch_davincerebrothers(
+            pasta_projeto=pasta_projeto,
+            projeto=projeto,
+            cues_antigas=cues_antigas,
+        )
+    except ErroValidacaoGeracaoVideoDavincerebrothers as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ErroFonteMidiaDavincerebrothers as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ErroFfmpegDavincerebrothers as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 async def _gravar_upload_com_teto_davincerebrothers(arquivo: UploadFile, destino: Path) -> int:
@@ -261,39 +211,41 @@ def api_obter_projeto_davincerebrothers(projeto_id: str) -> dict:
     return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)
 
 
+def _aplicar_corpo_no_projeto_davincerebrothers(
+    projeto: ProjetoDavincerebrothers,
+    corpo: CorpoSalvarOuGerarProjetoDavincerebrothers,
+) -> None:
+    if corpo.titulo_foi_enviado_davincerebrothers():
+        titulo = (corpo.titulo or "").strip()
+        if not titulo:
+            raise HTTPException(status_code=400, detail="Título obrigatório.")
+        projeto.titulo = titulo
+    if corpo.encode is not None:
+        projeto.encode = corpo.encode.mesclar_com_encode_atual_davincerebrothers(projeto.encode)
+    if corpo.cues_foram_enviadas_davincerebrothers():
+        projeto.cues = corpo.cues_do_projeto_davincerebrothers()
+
+
 @app.patch("/api/projetos/{projeto_id}")
-async def api_salvar_projeto_davincerebrothers(projeto_id: str, corpo: dict) -> dict:
+async def api_salvar_projeto_davincerebrothers(
+    projeto_id: str,
+    corpo: CorpoSalvarOuGerarProjetoDavincerebrothers,
+) -> dict:
     data_dir = obter_diretorio_dados_davincerebrothers()
     try:
         projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
     except FileNotFoundError:
         raise _http_projeto_nao_encontrado_davincerebrothers()
 
-    cues_antigas = list(projeto.cues)
-    if "titulo" in corpo:
-        projeto.titulo = str(corpo["titulo"])
-    encode_bruto = corpo.get("encode")
-    if isinstance(encode_bruto, dict):
-        projeto.encode = EncodeProjetoDavincerebrothers(
-            largura=int(encode_bruto.get("largura", projeto.encode.largura)),
-            altura=int(encode_bruto.get("altura", projeto.encode.altura)),
-            fps=int(encode_bruto.get("fps", projeto.encode.fps)),
-        )
-    if "cues" in corpo:
-        cues = [CueProjetoDavincerebrothers(**cue) for cue in (corpo.get("cues") or [])]
-    else:
-        cues = list(projeto.cues)
-    projeto.cues = empacotar_cues_timeline_sem_gaps_davincerebrothers(
-        [_alinhar_audio_e_sem_narracao_cue_davincerebrothers(cue) for cue in cues]
-    )
-    projeto.atualizado_em = _agora_utc_iso_davincerebrothers()
     pasta = pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
-    _apagar_wavs_orfaos_e_de_silencio_davincerebrothers(pasta, projeto.cues)
-    await _reextrair_wavs_quando_janela_origem_mudou_davincerebrothers(
-        pasta, cues_antigas, projeto.cues
+    _recusar_se_geracao_em_andamento_davincerebrothers(pasta, projeto.id)
+    cues_antigas = list(projeto.cues)
+    _aplicar_corpo_no_projeto_davincerebrothers(projeto, corpo)
+    projeto = await _persistir_projeto_ou_400_davincerebrothers(
+        pasta_projeto=pasta,
+        projeto=projeto,
+        cues_antigas=cues_antigas,
     )
-    gravar_projeto_json_davincerebrothers(pasta, projeto)
-    gravar_vtt_derivado_exportacao_davincerebrothers(pasta, projeto.cues)
     return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)
 
 
@@ -332,7 +284,10 @@ def api_obter_video_exportacao_davincerebrothers(projeto_id: str) -> FileRespons
 
 
 @app.post("/api/projetos/{projeto_id}/gerar-video")
-async def api_gerar_video_projeto_davincerebrothers(projeto_id: str, corpo: dict) -> dict:
+async def api_gerar_video_projeto_davincerebrothers(
+    projeto_id: str,
+    corpo: CorpoSalvarOuGerarProjetoDavincerebrothers,
+) -> dict:
     data_dir = obter_diretorio_dados_davincerebrothers()
     try:
         projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
@@ -342,42 +297,34 @@ async def api_gerar_video_projeto_davincerebrothers(projeto_id: str, corpo: dict
         raise HTTPException(status_code=400, detail=MENSAGEM_FFMPEG_AUSENTE_DAVINCEREBROTHERS)
 
     pasta = pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
-    if ler_estado_geracao_davincerebrothers(pasta).get("status") == "gerando":
+    if geracao_em_andamento_para_projeto_davincerebrothers(pasta, projeto.id):
         raise HTTPException(status_code=400, detail="Geração já em andamento.")
 
     cues_antigas = list(projeto.cues)
-    if "titulo" in corpo:
-        projeto.titulo = str(corpo["titulo"])
-    encode_bruto = corpo.get("encode")
-    if isinstance(encode_bruto, dict):
-        projeto.encode = EncodeProjetoDavincerebrothers(
-            largura=int(encode_bruto.get("largura", projeto.encode.largura)),
-            altura=int(encode_bruto.get("altura", projeto.encode.altura)),
-            fps=int(encode_bruto.get("fps", projeto.encode.fps)),
-        )
-    if "cues" in corpo:
-        projeto.cues = [CueProjetoDavincerebrothers(**cue) for cue in (corpo.get("cues") or [])]
-
+    _aplicar_corpo_no_projeto_davincerebrothers(projeto, corpo)
+    projeto = await _persistir_projeto_ou_400_davincerebrothers(
+        pasta_projeto=pasta,
+        projeto=projeto,
+        cues_antigas=cues_antigas,
+    )
     try:
-        projeto = await persistir_projeto_como_patch_davincerebrothers(
-            pasta_projeto=pasta,
-            projeto=projeto,
-            cues_antigas=cues_antigas,
-        )
         validar_projeto_pronto_para_gerar_davincerebrothers(pasta, projeto)
     except ErroValidacaoGeracaoVideoDavincerebrothers as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ErroFonteMidiaDavincerebrothers as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except ErroFfmpegDavincerebrothers as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     gravar_estado_geracao_davincerebrothers(
         pasta,
         {"status": "gerando", "erro": None, "cancelar": False},
     )
-    asyncio.create_task(
-        _rodar_geracao_video_em_background_davincerebrothers(data_dir, projeto.id, projeto)
+    registrar_tarefa_geracao_video_projeto_davincerebrothers(
+        projeto.id,
+        asyncio.create_task(
+            gerar_video_projeto_davincerebrothers(
+                data_dir=data_dir,
+                projeto_id=projeto.id,
+                projeto=projeto,
+            )
+        ),
     )
     return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)
 
@@ -390,7 +337,7 @@ def api_cancelar_geracao_video_projeto_davincerebrothers(projeto_id: str) -> dic
     except FileNotFoundError:
         raise _http_projeto_nao_encontrado_davincerebrothers()
     pasta = pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
-    pedir_cancelamento_geracao_davincerebrothers(pasta)
+    forcar_cancelamento_e_ocioso_sem_tarefa_viva_davincerebrothers(pasta, projeto.id)
     return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)
 
 
@@ -414,9 +361,11 @@ def api_tornar_versao_video_atual_davincerebrothers(projeto_id: str, versao_id: 
         projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
     except FileNotFoundError:
         raise _http_projeto_nao_encontrado_davincerebrothers()
+    pasta = pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
+    _recusar_se_geracao_em_andamento_davincerebrothers(pasta, projeto.id)
     try:
         return tornar_versao_video_projeto_atual_davincerebrothers(
-            pasta_projeto=pasta_do_projeto_davincerebrothers(data_dir, projeto.id),
+            pasta_projeto=pasta,
             versao_id=versao_id,
         )
     except ErroVersaoVideoProjetoDavincerebrothers as exc:
@@ -454,6 +403,7 @@ async def api_importar_fonte_davincerebrothers(
         raise HTTPException(status_code=400, detail=MENSAGEM_FFMPEG_AUSENTE_DAVINCEREBROTHERS)
 
     pasta = pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
+    _recusar_se_geracao_em_andamento_davincerebrothers(pasta, projeto.id)
     pasta_fontes = pasta / "fontes"
     item, destino = alocar_destino_nova_fonte_davincerebrothers(
         pasta_fontes=pasta_fontes,
