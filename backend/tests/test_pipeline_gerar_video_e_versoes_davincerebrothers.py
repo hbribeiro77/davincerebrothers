@@ -191,3 +191,89 @@ def test_tornar_atual_restaura_snapshot_sem_mudar_atual_se_copia_falhar(
             (pasta / "versoes" / "manifesto.json").read_text(encoding="utf-8")
         )
         assert manifesto_depois["versao_atual_id"] == "v0001"
+
+
+def test_tornar_atual_falha_no_meio_da_copia_deixa_working_set_intacto(
+    tmp_path, monkeypatch
+) -> None:
+    from davincerebrothers_backend.modulo_persistencia_versoes_video_projeto_davincerebrothers import (
+        ErroVersaoVideoProjetoDavincerebrothers,
+        tornar_versao_video_projeto_atual_davincerebrothers,
+    )
+
+    pasta = tmp_path / "projetos" / "proj-restore-atomico"
+    exportacoes = pasta / "exportacoes"
+    audio_atual = pasta / "audio"
+    exportacoes.mkdir(parents=True)
+    audio_atual.mkdir()
+    video_atual = b"VIDEO_ATUAL_WORKING_SET" + (b"\x00" * 120)
+    projeto_atual = '{"titulo":"working-set-atual"}\n'
+    wav_atual = b"WAV_ATUAL_WORKING_SET"
+    (exportacoes / "video.mp4").write_bytes(video_atual)
+    (exportacoes / "legendas.vtt").write_text("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\natual\n", encoding="utf-8")
+    (pasta / "projeto.json").write_text(projeto_atual, encoding="utf-8")
+    (audio_atual / "cue_atual.wav").write_bytes(wav_atual)
+
+    v0002 = pasta / "versoes" / "v0002"
+    (v0002 / "audio").mkdir(parents=True)
+    (v0002 / "video.mp4").write_bytes(b"VIDEO_V0002_SNAPSHOT" + (b"\x11" * 120))
+    (v0002 / "legendas.vtt").write_text("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nv0002\n", encoding="utf-8")
+    (v0002 / "projeto.json").write_text('{"titulo":"snapshot-v0002"}\n', encoding="utf-8")
+    (v0002 / "audio" / "cue_v0002.wav").write_bytes(b"WAV_V0002")
+    (v0002 / "meta.json").write_text(
+        json.dumps(
+            {
+                "id": "v0002",
+                "criado_em": "2026-08-22T00:00:00Z",
+                "origem": "gerar-video",
+                "duracao_segundos": 1.0,
+                "tem_thumbnail": False,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (pasta / "versoes" / "manifesto.json").write_text(
+        json.dumps(
+            {
+                "versao": 1,
+                "versao_atual_id": "v0001",
+                "versoes": [
+                    {"id": "v0001", "criado_em": "2026-08-21T00:00:00Z", "origem": "gerar-video", "duracao_segundos": 1.0, "tem_thumbnail": False},
+                    {"id": "v0002", "criado_em": "2026-08-22T00:00:00Z", "origem": "gerar-video", "duracao_segundos": 1.0, "tem_thumbnail": False},
+                ],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    copytree_original = shutil.copytree
+
+    def _esta_sob(caminho: Path, ancestral: Path) -> bool:
+        try:
+            Path(caminho).resolve().relative_to(ancestral.resolve())
+            return True
+        except ValueError:
+            return False
+
+    def copytree_falha_ao_copiar_audio_do_working_set(src, dst, *args, **kwargs):
+        dest = Path(dst)
+        copiando_audio = Path(src).name == "audio" or dest.name in {"audio", "audio_tmp"}
+        destino_vivo = _esta_sob(dest, pasta) and not _esta_sob(dest, pasta / "versoes")
+        if copiando_audio and destino_vivo:
+            raise OSError("falha simulada ao copiar audio no meio do restore")
+        return copytree_original(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copytree", copytree_falha_ao_copiar_audio_do_working_set)
+
+    with pytest.raises(ErroVersaoVideoProjetoDavincerebrothers, match="não foi alterado"):
+        tornar_versao_video_projeto_atual_davincerebrothers(pasta_projeto=pasta, versao_id="v0002")
+
+    assert (exportacoes / "video.mp4").read_bytes() == video_atual
+    assert (pasta / "projeto.json").read_text(encoding="utf-8") == projeto_atual
+    assert (audio_atual / "cue_atual.wav").read_bytes() == wav_atual
+    assert not (audio_atual / "cue_v0002.wav").exists()
+    manifesto = json.loads((pasta / "versoes" / "manifesto.json").read_text(encoding="utf-8"))
+    assert manifesto["versao_atual_id"] == "v0001"

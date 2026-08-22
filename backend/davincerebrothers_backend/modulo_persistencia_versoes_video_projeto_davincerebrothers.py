@@ -283,34 +283,48 @@ def tornar_versao_video_projeto_atual_davincerebrothers(
     if versao_id not in ids:
         raise ErroVersaoVideoProjetoDavincerebrothers(f"Versão {versao_id} não está no manifesto.")
 
-    staging = diretorio_versoes_do_projeto_davincerebrothers(pasta_projeto) / f"_restore_tmp_{versao_id}"
+    exportacoes_tmp = pasta_projeto / "exportacoes_tmp"
+    audio_tmp = pasta_projeto / "audio_tmp"
+    projeto_tmp = pasta_projeto / f"{NOME_ARQUIVO_PROJETO_VERSAO_DAVINCEREBROTHERS}.tmp"
+
+    def _limpar_staging_working_set() -> None:
+        for caminho in (exportacoes_tmp, audio_tmp):
+            if caminho.exists():
+                shutil.rmtree(caminho, ignore_errors=True)
+        if projeto_tmp.exists():
+            projeto_tmp.unlink(missing_ok=True)
+
+    _limpar_staging_working_set()
     try:
-        if staging.exists():
-            shutil.rmtree(staging)
-        shutil.copytree(pasta, staging)
+        exportacoes_tmp.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(mp4_src, exportacoes_tmp / NOME_ARQUIVO_VIDEO_VERSAO_DAVINCEREBROTHERS)
+        vtt_src = pasta / NOME_ARQUIVO_LEGENDAS_VERSAO_DAVINCEREBROTHERS
+        if vtt_src.is_file():
+            shutil.copy2(vtt_src, exportacoes_tmp / NOME_ARQUIVO_LEGENDAS_VERSAO_DAVINCEREBROTHERS)
+        projeto_src = pasta / NOME_ARQUIVO_PROJETO_VERSAO_DAVINCEREBROTHERS
+        if projeto_src.is_file():
+            shutil.copy2(projeto_src, projeto_tmp)
+        wavs_src = pasta / NOME_PASTA_AUDIO_VERSAO_DAVINCEREBROTHERS
+        if wavs_src.is_dir():
+            shutil.copytree(wavs_src, audio_tmp)
 
         exportacoes = pasta_projeto / "exportacoes"
-        exportacoes.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(staging / NOME_ARQUIVO_VIDEO_VERSAO_DAVINCEREBROTHERS, exportacoes / NOME_ARQUIVO_VIDEO_VERSAO_DAVINCEREBROTHERS)
-        vtt_src = staging / NOME_ARQUIVO_LEGENDAS_VERSAO_DAVINCEREBROTHERS
-        if vtt_src.is_file():
-            shutil.copy2(vtt_src, exportacoes / NOME_ARQUIVO_LEGENDAS_VERSAO_DAVINCEREBROTHERS)
-        projeto_src = staging / NOME_ARQUIVO_PROJETO_VERSAO_DAVINCEREBROTHERS
-        if projeto_src.is_file():
-            shutil.copy2(projeto_src, pasta_projeto / NOME_ARQUIVO_PROJETO_VERSAO_DAVINCEREBROTHERS)
-        wavs_src = staging / NOME_PASTA_AUDIO_VERSAO_DAVINCEREBROTHERS
+        if exportacoes.exists():
+            shutil.rmtree(exportacoes)
+        exportacoes_tmp.rename(exportacoes)
+        if projeto_tmp.is_file():
+            projeto_tmp.replace(pasta_projeto / NOME_ARQUIVO_PROJETO_VERSAO_DAVINCEREBROTHERS)
         wavs_dst = pasta_projeto / NOME_PASTA_AUDIO_VERSAO_DAVINCEREBROTHERS
-        if wavs_src.is_dir():
+        if audio_tmp.is_dir():
             if wavs_dst.exists():
                 shutil.rmtree(wavs_dst)
-            shutil.copytree(wavs_src, wavs_dst)
+            audio_tmp.rename(wavs_dst)
     except Exception as exc:
         raise ErroVersaoVideoProjetoDavincerebrothers(
             f"Falha ao restaurar a versão {versao_id}; o atual não foi alterado."
         ) from exc
     finally:
-        if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
+        _limpar_staging_working_set()
 
     manifesto["versao_atual_id"] = versao_id
     _gravar_manifesto_bruto_davincerebrothers(pasta_projeto, manifesto)
