@@ -9,9 +9,14 @@ from davincerebrothers_backend.main import app
 from davincerebrothers_backend.modulo_configuracao_diretorio_dados_davincerebrothers import (
     obter_diretorio_dados_davincerebrothers,
 )
+from davincerebrothers_backend.modulo_ffmpeg_executar_e_extrair_audio_davincerebrothers import (
+    CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS,
+    SAMPLE_RATE_AUDIO_PROJETO_HZ_DAVINCEREBROTHERS,
+)
 from helper_criar_mp4_fixture_ffmpeg_davincerebrothers import (
     criar_mp4_colorido_com_audio_seno_davincerebrothers,
     criar_mp4_sem_audio_davincerebrothers,
+    taxa_e_canais_do_wav_davincerebrothers,
 )
 
 precisa_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg")
@@ -61,6 +66,10 @@ def test_importar_mp4_com_audio_cria_cue_fonte_e_wav(data_dir_tmp, tmp_path) -> 
     wav = pasta / "audio" / f"cue_{cue['id']}.wav"
     assert wav.is_file()
     assert wav.stat().st_size > 0
+    assert taxa_e_canais_do_wav_davincerebrothers(wav) == (
+        SAMPLE_RATE_AUDIO_PROJETO_HZ_DAVINCEREBROTHERS,
+        CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS,
+    )
     manifesto = json.loads((pasta / "fontes" / "manifesto.json").read_text(encoding="utf-8"))
     assert manifesto["versao"] == 1
     assert len(manifesto["itens"]) == 1

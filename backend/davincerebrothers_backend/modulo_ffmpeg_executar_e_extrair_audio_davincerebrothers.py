@@ -10,6 +10,12 @@ from davincerebrothers_backend.modulo_resolver_executavel_ffmpeg_ffprobe_davince
 )
 
 
+# O concat final é `-c copy`, que não troca parâmetros AAC no meio do stream: todo áudio
+# do projeto (extraído da fonte ou silêncio sintetizado) precisa usar estes mesmos valores.
+SAMPLE_RATE_AUDIO_PROJETO_HZ_DAVINCEREBROTHERS = 48000
+CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS = 2
+
+
 class ErroFfmpegDavincerebrothers(RuntimeError):
     pass
 
@@ -66,7 +72,14 @@ async def extrair_audio_wav_de_video_para_caminho(
     if forcar_mono:
         args.extend(["-ar", "16000", "-ac", "1"])
     else:
-        args.extend(["-ar", "48000", "-ac", "2"])
+        args.extend(
+            [
+                "-ar",
+                str(SAMPLE_RATE_AUDIO_PROJETO_HZ_DAVINCEREBROTHERS),
+                "-ac",
+                str(CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS),
+            ]
+        )
     args.append(str(caminho_audio_wav))
     await executar_ffmpeg_com_argumentos(args)
 

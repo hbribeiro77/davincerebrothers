@@ -15,6 +15,8 @@ from davincerebrothers_backend.modulo_extrair_wav_janela_fonte_cue_davincerebrot
     extrair_wav_da_janela_fonte_davincerebrothers,
 )
 from davincerebrothers_backend.modulo_ffmpeg_executar_e_extrair_audio_davincerebrothers import (
+    CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS,
+    SAMPLE_RATE_AUDIO_PROJETO_HZ_DAVINCEREBROTHERS,
     ErroFfmpegDavincerebrothers,
 )
 from davincerebrothers_backend.modulo_ffmpeg_montar_video_por_segmentos_retarget_audio_davincerebrothers import (
@@ -50,7 +52,10 @@ from davincerebrothers_backend.modulo_preferencias_encode_video_davincerebrother
 )
 
 NOME_ARQUIVO_VIDEO_TMP_EXPORTACAO_DAVINCEREBROTHERS = "video.mp4.tmp"
-_SAMPLE_RATE_SILENCIO_HZ = 24000
+# O silêncio precisa nascer no mesmo formato do áudio extraído da fonte; ver C1.
+_SAMPLE_RATE_SILENCIO_HZ = SAMPLE_RATE_AUDIO_PROJETO_HZ_DAVINCEREBROTHERS
+_CANAIS_SILENCIO = CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS
+_LARGURA_AMOSTRA_SILENCIO_BYTES = 2
 _EPS_JANELA_SEGUNDOS = 0.05
 
 
@@ -62,19 +67,20 @@ def _agora_utc_iso_davincerebrothers() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def gravar_wav_silencio_pcm16_mono_segundos_davincerebrothers(
+def gravar_wav_silencio_pcm16_no_formato_do_audio_original_segundos_davincerebrothers(
     caminho: Path,
     segundos: float,
     *,
     sample_rate_hz: int = _SAMPLE_RATE_SILENCIO_HZ,
+    canais: int = _CANAIS_SILENCIO,
 ) -> Path:
     n_frames = max(1, int(round(max(_EPS_JANELA_SEGUNDOS, float(segundos)) * int(sample_rate_hz))))
     caminho.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(caminho), "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
+        wf.setnchannels(int(canais))
+        wf.setsampwidth(_LARGURA_AMOSTRA_SILENCIO_BYTES)
         wf.setframerate(int(sample_rate_hz))
-        wf.writeframes(b"\x00\x00" * n_frames)
+        wf.writeframes(b"\x00" * (_LARGURA_AMOSTRA_SILENCIO_BYTES * int(canais) * n_frames))
     return caminho
 
 
@@ -229,7 +235,7 @@ def montar_segmentos_retarget_do_projeto_davincerebrothers(
         )
         caminho_wav = caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue.id)
         if cue.audio == "silencio" or cue.sem_narracao:
-            gravar_wav_silencio_pcm16_mono_segundos_davincerebrothers(
+            gravar_wav_silencio_pcm16_no_formato_do_audio_original_segundos_davincerebrothers(
                 caminho_wav,
                 _duracao_janela_cue_segundos_davincerebrothers(cue),
             )

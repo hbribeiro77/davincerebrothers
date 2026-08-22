@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from davincerebrothers_backend.modulo_ffmpeg_executar_e_extrair_audio_davincerebrothers import (
+    CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS,
+    SAMPLE_RATE_AUDIO_PROJETO_HZ_DAVINCEREBROTHERS,
     executar_ffmpeg_com_argumentos,
 )
 from davincerebrothers_backend.modulo_preferencias_encode_video_davincerebrothers import (
@@ -28,7 +30,7 @@ _DURACAO_PRECORTE_JANELA_CURTA_SEGUNDOS = 0.12
 _EPS_AUDIO_VS_VIDEO_SEGUNDOS = 0.05
 _NOME_SUBPASTA_SEGMENTOS = "segmentos_retarget"
 _NOME_SUBPASTA_PRECORTE = "clips_precorte_janelas_video"
-_VERSAO_CACHE_SEGMENTO = "retarget_v6_fingerprint_sem_caminho"
+_VERSAO_CACHE_SEGMENTO = "retarget_v7_aac_48000hz_estereo_fixo"
 _PRESET_X264 = "ultrafast"
 _CRF_X264 = "28"
 # Com -threads 1 por processo, dá para subir o paralelismo sem briga de CPU.
@@ -721,6 +723,12 @@ async def _gerar_segmento_mp4_retarget_audio_via_ffmpeg_davincerebrothers(
         _CRF_X264,
         "-c:a",
         "aac",
+        # O concat final é `-c copy`: sem -ar/-ac o AAC herda os parâmetros do WAV do
+        # segmento e o áudio para no primeiro segmento com formato diferente.
+        "-ar",
+        str(SAMPLE_RATE_AUDIO_PROJETO_HZ_DAVINCEREBROTHERS),
+        "-ac",
+        str(CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS),
         "-b:a",
         "160k",
         "-t",

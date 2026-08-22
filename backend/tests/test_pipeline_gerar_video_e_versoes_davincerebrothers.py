@@ -18,6 +18,9 @@ from davincerebrothers_backend.modulo_persistencia_projeto_pasta_disco_davincere
 )
 from helper_criar_mp4_fixture_ffmpeg_davincerebrothers import (
     criar_mp4_colorido_com_audio_seno_davincerebrothers,
+    criar_mp4_sem_audio_davincerebrothers,
+    duracao_do_stream_segundos_via_ffprobe_davincerebrothers,
+    taxa_e_canais_do_wav_davincerebrothers,
 )
 
 precisa_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg")
@@ -92,6 +95,74 @@ def test_gerar_mp4_um_para_um_cria_exportacao_e_v0001(data_dir_tmp, tmp_path) ->
         assert versoes.status_code == 200
         assert versoes.json()["atual_id"] == "v0001"
         assert any(item.get("id") == "v0001" for item in versoes.json()["versoes"])
+
+
+@precisa_ffmpeg
+def test_gerar_com_cue_original_e_cue_silencio_mantem_audio_ate_o_fim(
+    data_dir_tmp, tmp_path
+) -> None:
+    """C1: concat `-c copy` truncava o áudio quando os segmentos tinham formatos diferentes."""
+    with TestClient(app) as cliente:
+        criado = cliente.post("/api/projetos", json={"titulo": "Original + silencio"}).json()
+        projeto_id = criado["id"]
+
+        com_audio = criar_mp4_colorido_com_audio_seno_davincerebrothers(
+            tmp_path / "narrado.mp4", duracao=2.0
+        )
+        mudo = criar_mp4_sem_audio_davincerebrothers(tmp_path / "mudo.mp4", duracao=1.0)
+        for caminho in (com_audio, mudo):
+            r = cliente.post(
+                f"/api/projetos/{projeto_id}/fontes",
+                files={"arquivo": (caminho.name, caminho.read_bytes(), "video/mp4")},
+            )
+            assert r.status_code == 200
+            corpo = r.json()
+
+        assert [cue["audio"] for cue in corpo["cues"]] == ["original", "silencio"]
+        soma_cues = sum(
+            cue["fim_timeline_segundos"] - cue["inicio_timeline_segundos"] for cue in corpo["cues"]
+        )
+        assert soma_cues == pytest.approx(3.0, abs=0.3)
+
+        assert cliente.post(f"/api/projetos/{projeto_id}/gerar-video", json=corpo).status_code == 200
+        _esperar_geracao_ociosa_davincerebrothers(cliente, projeto_id)
+
+        video = _pasta_projeto(projeto_id) / "exportacoes" / "video.mp4"
+        assert video.is_file()
+        dur_video = duracao_do_stream_segundos_via_ffprobe_davincerebrothers(video, "v:0")
+        dur_audio = duracao_do_stream_segundos_via_ffprobe_davincerebrothers(video, "a:0")
+        assert dur_video == pytest.approx(soma_cues, abs=0.3)
+        assert abs(dur_audio - dur_video) <= 0.05, (
+            f"áudio {dur_audio:.3f}s vs vídeo {dur_video:.3f}s: o concat truncou o áudio"
+        )
+
+
+@precisa_ffmpeg
+def test_wav_de_silencio_nasce_no_mesmo_formato_do_wav_extraido_da_fonte(
+    data_dir_tmp, tmp_path
+) -> None:
+    from davincerebrothers_backend.modulo_ffmpeg_executar_e_extrair_audio_davincerebrothers import (
+        CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS,
+        SAMPLE_RATE_AUDIO_PROJETO_HZ_DAVINCEREBROTHERS,
+    )
+    from davincerebrothers_backend.modulo_pipeline_gerar_video_projeto_davincerebrothers import (
+        gravar_wav_silencio_pcm16_no_formato_do_audio_original_segundos_davincerebrothers,
+    )
+
+    with TestClient(app) as cliente:
+        corpo = _importar_fixture_2s(cliente, tmp_path, titulo="Formato do WAV")
+        wav_original = caminho_wav_da_cue_davincerebrothers(
+            _pasta_projeto(corpo["id"]), corpo["cues"][0]["id"]
+        )
+        wav_silencio = gravar_wav_silencio_pcm16_no_formato_do_audio_original_segundos_davincerebrothers(
+            tmp_path / "silencio.wav", 1.0
+        )
+        esperado = (
+            SAMPLE_RATE_AUDIO_PROJETO_HZ_DAVINCEREBROTHERS,
+            CANAIS_AUDIO_PROJETO_DAVINCEREBROTHERS,
+        )
+        assert taxa_e_canais_do_wav_davincerebrothers(wav_original) == esperado
+        assert taxa_e_canais_do_wav_davincerebrothers(wav_silencio) == esperado
 
 
 @precisa_ffmpeg
