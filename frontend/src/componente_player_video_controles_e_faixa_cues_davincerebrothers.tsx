@@ -204,14 +204,15 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
   );
 
   useEffect(() => {
-    const cue = cues[indiceCueAtiva];
+    const lista = cuesRef.current;
+    const cue = lista[indiceCueAtiva];
     if (!cue) {
       return;
     }
     const t = tempoAtualRef.current;
     const dentro = t >= cue.inicioTimelineSegundos && t < cue.fimTimelineSegundos;
     const noFimUltima =
-      indiceCueAtiva === cues.length - 1 && t >= cue.fimTimelineSegundos;
+      indiceCueAtiva === lista.length - 1 && t >= cue.fimTimelineSegundos;
     if (dentro || noFimUltima) {
       const video = videoRef.current;
       const pendente = seekTimelinePendenteRef.current;
@@ -225,7 +226,6 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
   }, [
     aplicarCurrentTimeNaFonteDavincerebrothers,
     aplicarTempoTimelineDavincerebrothers,
-    cues,
     indiceCueAtiva,
     videoRef,
   ]);
@@ -264,6 +264,7 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
           } else {
             seekTimelinePendenteRef.current = inicioProxima;
           }
+          indiceCueAtivaRef.current = proximo;
           aoClicarCueRef.current(proximo);
           return;
         }
