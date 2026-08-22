@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import mimetypes
 import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,10 +22,18 @@ from davincerebrothers_backend.modulo_extrair_wav_janela_fonte_cue_davincerebrot
 from davincerebrothers_backend.modulo_ffmpeg_executar_e_extrair_audio_davincerebrothers import (
     ErroFfmpegDavincerebrothers,
 )
+from davincerebrothers_backend.modulo_gerar_vtt_derivado_cues_projeto_davincerebrothers import (
+    NOME_ARQUIVO_VTT_DERIVADO_EXPORTACAO_DAVINCEREBROTHERS,
+    gravar_vtt_derivado_exportacao_davincerebrothers,
+)
 from davincerebrothers_backend.modulo_modelo_projeto_json_davincerebrothers import (
     CueProjetoDavincerebrothers,
+    EncodeProjetoDavincerebrothers,
     ProjetoDavincerebrothers,
     projeto_para_dict_davincerebrothers,
+)
+from davincerebrothers_backend.modulo_partir_e_empacotar_cues_timeline_projeto_davincerebrothers import (
+    empacotar_cues_timeline_sem_gaps_davincerebrothers,
 )
 from davincerebrothers_backend.modulo_obter_duracao_midia_segundos_via_ffprobe_davincerebrothers import (
     obter_duracao_video_segundos_via_ffprobe_davincerebrothers,
@@ -83,6 +92,37 @@ def _corpo_projeto_com_fontes_davincerebrothers(data_dir: Path, projeto: Projeto
     }
 
 
+def _alinhar_audio_e_sem_narracao_cue_davincerebrothers(
+    cue: CueProjetoDavincerebrothers,
+) -> CueProjetoDavincerebrothers:
+    audio = (cue.audio or "").strip()
+    if audio == "tts":
+        raise HTTPException(status_code=400, detail="TTS ainda não está no MVP.")
+    if audio == "silencio":
+        return replace(cue, audio="silencio", sem_narracao=True)
+    if audio == "original":
+        return replace(cue, audio="original", sem_narracao=False)
+    return cue
+
+
+def _apagar_wavs_orfaos_e_de_silencio_davincerebrothers(
+    pasta_projeto: Path,
+    cues: list[CueProjetoDavincerebrothers],
+) -> None:
+    ids_vivos = {cue.id for cue in cues}
+    pasta_audio = pasta_projeto / "audio"
+    if pasta_audio.is_dir():
+        for wav in pasta_audio.glob("cue_*.wav"):
+            cue_id = wav.name[len("cue_") : -len(".wav")]
+            if cue_id not in ids_vivos:
+                wav.unlink()
+    for cue in cues:
+        if cue.audio == "silencio" or cue.sem_narracao:
+            caminho = caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue.id)
+            if caminho.is_file():
+                caminho.unlink()
+
+
 async def _gravar_upload_com_teto_davincerebrothers(arquivo: UploadFile, destino: Path) -> int:
     escrito = 0
     destino.parent.mkdir(parents=True, exist_ok=True)
@@ -134,6 +174,55 @@ def api_obter_projeto_davincerebrothers(projeto_id: str) -> dict:
     except FileNotFoundError:
         raise _http_projeto_nao_encontrado_davincerebrothers()
     return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)
+
+
+@app.patch("/api/projetos/{projeto_id}")
+def api_salvar_projeto_davincerebrothers(projeto_id: str, corpo: dict) -> dict:
+    data_dir = obter_diretorio_dados_davincerebrothers()
+    try:
+        projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
+    except FileNotFoundError:
+        raise _http_projeto_nao_encontrado_davincerebrothers()
+
+    if "titulo" in corpo:
+        projeto.titulo = str(corpo["titulo"])
+    encode_bruto = corpo.get("encode")
+    if isinstance(encode_bruto, dict):
+        projeto.encode = EncodeProjetoDavincerebrothers(
+            largura=int(encode_bruto.get("largura", projeto.encode.largura)),
+            altura=int(encode_bruto.get("altura", projeto.encode.altura)),
+            fps=int(encode_bruto.get("fps", projeto.encode.fps)),
+        )
+    if "cues" in corpo:
+        cues = [CueProjetoDavincerebrothers(**cue) for cue in (corpo.get("cues") or [])]
+    else:
+        cues = list(projeto.cues)
+    projeto.cues = empacotar_cues_timeline_sem_gaps_davincerebrothers(
+        [_alinhar_audio_e_sem_narracao_cue_davincerebrothers(cue) for cue in cues]
+    )
+    projeto.atualizado_em = _agora_utc_iso_davincerebrothers()
+    pasta = pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
+    _apagar_wavs_orfaos_e_de_silencio_davincerebrothers(pasta, projeto.cues)
+    gravar_projeto_json_davincerebrothers(pasta, projeto)
+    gravar_vtt_derivado_exportacao_davincerebrothers(pasta, projeto.cues)
+    return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)
+
+
+@app.get("/api/projetos/{projeto_id}/exportacoes/legendas")
+def api_obter_legendas_exportacao_davincerebrothers(projeto_id: str) -> FileResponse:
+    data_dir = obter_diretorio_dados_davincerebrothers()
+    try:
+        projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
+    except FileNotFoundError:
+        raise _http_projeto_nao_encontrado_davincerebrothers()
+    caminho = (
+        pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
+        / "exportacoes"
+        / NOME_ARQUIVO_VTT_DERIVADO_EXPORTACAO_DAVINCEREBROTHERS
+    )
+    if not caminho.is_file():
+        raise HTTPException(status_code=404, detail="Legendas não encontradas.")
+    return FileResponse(path=caminho, media_type="text/vtt")
 
 
 @app.delete("/api/projetos/{projeto_id}")
