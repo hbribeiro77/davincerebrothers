@@ -55,6 +55,26 @@ def test_obter_id_invalido_ou_pasta_sem_json_retorna_404(data_dir_tmp) -> None:
     assert sem_json.json() == {"detail": "Projeto não encontrado."}
 
 
+def test_listar_ignora_projeto_json_corrompido_e_devolve_os_demais(data_dir_tmp) -> None:
+    cliente = TestClient(app)
+    bom = cliente.post("/api/projetos", json={"titulo": "Íntegro"}).json()
+    quebrado = cliente.post("/api/projetos", json={"titulo": "Truncado"}).json()
+    caminho = obter_diretorio_dados_davincerebrothers() / "projetos" / quebrado["id"] / "projeto.json"
+    caminho.write_text('{"versao_schema": 1, "id": "trun', encoding="utf-8")
+    sem_campos = cliente.post("/api/projetos", json={"titulo": "Sem campos"}).json()
+    (obter_diretorio_dados_davincerebrothers() / "projetos" / sem_campos["id"] / "projeto.json").write_text(
+        '{"titulo": "só o título"}', encoding="utf-8"
+    )
+
+    r = cliente.get("/api/projetos")
+
+    assert r.status_code == 200
+    ids = [p["id"] for p in r.json()["projetos"]]
+    assert bom["id"] in ids
+    assert quebrado["id"] not in ids
+    assert sem_campos["id"] not in ids
+
+
 def test_criar_projeto_cria_subpastas_e_lista_por_atualizado_em_desc(data_dir_tmp) -> None:
     from davincerebrothers_backend.modulo_persistencia_projeto_pasta_disco_davincerebrothers import (
         criar_projeto_vazio_davincerebrothers,

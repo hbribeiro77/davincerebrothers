@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import uuid
 from datetime import datetime, timezone
@@ -20,6 +21,8 @@ NOMES_SUBPASTAS_PROJETO_DAVINCEREBROTHERS = (
     "versoes",
     "exportacoes",
 )
+
+_log = logging.getLogger(__name__)
 
 
 def _agora_utc_iso_davincerebrothers() -> str:
@@ -83,14 +86,20 @@ def ler_projeto_json_davincerebrothers(data_dir: Path, projeto_id: str) -> Proje
 
 
 def listar_projetos_davincerebrothers(data_dir: Path) -> list[ProjetoDavincerebrothers]:
+    """Um `projeto.json` ilegível é ignorado: não pode esconder todos os outros projetos."""
     raiz = data_dir / "projetos"
     if not raiz.is_dir():
         return []
     projetos: list[ProjetoDavincerebrothers] = []
     for pasta in raiz.iterdir():
         caminho = pasta / "projeto.json"
-        if pasta.is_dir() and caminho.is_file():
-            projetos.append(projeto_de_dict_davincerebrothers(json.loads(caminho.read_text(encoding="utf-8"))))
+        if not (pasta.is_dir() and caminho.is_file()):
+            continue
+        try:
+            dados = json.loads(caminho.read_text(encoding="utf-8"))
+            projetos.append(projeto_de_dict_davincerebrothers(dados))
+        except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+            _log.warning("Ignorando projeto ilegível em %s", pasta.name, exc_info=True)
     projetos.sort(key=lambda item: item.atualizado_em, reverse=True)
     return projetos
 
