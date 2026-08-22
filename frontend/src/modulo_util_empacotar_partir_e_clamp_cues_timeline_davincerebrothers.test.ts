@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { CueProjetoUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
 import {
+  aplicarRecorteOrigemUmParaUmDavincerebrothers,
   clampJanelaVideoCueDentroDaDuracaoFonteDavincerebrothers,
   empacotarCuesTimelineSemGapsDavincerebrothers,
   partirCueProjetoNoMeioDavincerebrothers,
@@ -126,5 +127,38 @@ describe("clampJanelaVideoCueDentroDaDuracaoFonteDavincerebrothers", () => {
     expect(r.alterou).toBe(true);
     expect(r.inicioVideoSegundos).toBe(0);
     expect(r.fimVideoSegundos).toBe(4);
+  });
+});
+
+describe("aplicarRecorteOrigemUmParaUmDavincerebrothers", () => {
+  it("recorte 2–6 em cue 0–10 deixa timeline com duração 4 e reempacota vizinhas", () => {
+    const cues = [
+      cue({
+        id: "a",
+        inicioTimelineSegundos: 0,
+        fimTimelineSegundos: 10,
+        inicioVideoSegundos: 0,
+        fimVideoSegundos: 10,
+      }),
+      cue({
+        id: "b",
+        inicioTimelineSegundos: 10,
+        fimTimelineSegundos: 15,
+        inicioVideoSegundos: 0,
+        fimVideoSegundos: 5,
+      }),
+    ];
+
+    const recortadas = aplicarRecorteOrigemUmParaUmDavincerebrothers(cues, 0, 2, 6);
+
+    expect(recortadas[0].inicioVideoSegundos).toBe(2);
+    expect(recortadas[0].fimVideoSegundos).toBe(6);
+    expect(recortadas[0].fimTimelineSegundos - recortadas[0].inicioTimelineSegundos).toBe(4);
+    expect(recortadas[0].inicioTimelineSegundos).toBe(0);
+    expect(recortadas[0].fimTimelineSegundos).toBe(4);
+    expect(recortadas[1].inicioTimelineSegundos).toBe(4);
+    expect(recortadas[1].fimTimelineSegundos).toBe(9);
+    expect(recortadas[1].inicioVideoSegundos).toBe(0);
+    expect(recortadas[1].fimVideoSegundos).toBe(5);
   });
 });

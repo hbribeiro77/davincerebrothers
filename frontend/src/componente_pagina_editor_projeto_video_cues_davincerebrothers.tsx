@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { ComponenteListaCartoesCuesSortableDavincerebrothers } from "./componente_lista_cartoes_cues_sortable_davincerebrothers.tsx";
+import { ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers } from "./componente_modal_origem_recorte_janela_fonte_davincerebrothers.tsx";
 import { ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers } from "./componente_player_video_controles_e_faixa_cues_davincerebrothers.tsx";
 import {
   importarFonteApiDavincerebrothers,
@@ -11,6 +12,7 @@ import {
 import { montarUrlFonteVideoProjetoDavincerebrothers } from "./modulo_util_duracao_timeline_cues_davincerebrothers.ts";
 import {
   adicionarCueProvisoriaDavincerebrothers,
+  aplicarRecorteOrigemUmParaUmDavincerebrothers,
   empacotarCuesTimelineSemGapsDavincerebrothers,
   partirCueProjetoNoMeioDavincerebrothers,
   reordenarCuesEmpacotandoTimelineDavincerebrothers,
@@ -32,6 +34,7 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
   const [salvo, setSalvo] = useState<ProjetoDetalheUiDavincerebrothers | null>(null);
   const [erro, setErro] = useState("");
   const [indiceSelecionado, setIndiceSelecionado] = useState<number | null>(null);
+  const [indiceOrigem, setIndiceOrigem] = useState<number | null>(null);
   const [legendasLigadas, setLegendasLigadas] = useState(true);
 
   const sujo = Boolean(
@@ -91,6 +94,21 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
       "";
     return idFonteAtiva ? montarUrlFonteVideoProjetoDavincerebrothers(id, idFonteAtiva) : "";
   }, [id, indiceCueAtiva, projeto]);
+
+  const cueOrigem =
+    projeto && indiceOrigem != null ? projeto.cues[indiceOrigem] : undefined;
+  const urlVideoOrigem = useMemo(() => {
+    if (!id || !cueOrigem?.idFonteVideo) {
+      return "";
+    }
+    return montarUrlFonteVideoProjetoDavincerebrothers(id, cueOrigem.idFonteVideo);
+  }, [cueOrigem, id]);
+  const duracaoFonteOrigem =
+    (projeto &&
+      cueOrigem &&
+      projeto.fontes.find((fonte) => fonte.id === cueOrigem.idFonteVideo)
+        ?.duracaoSegundos) ||
+    0;
 
   function aoVoltarDavincerebrothers() {
     if (sujo && !window.confirm("Sair sem salvar?")) {
@@ -214,6 +232,20 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
     );
   }
 
+  function aoAplicarRecorteOrigemDavincerebrothers(inicioVideo: number, fimVideo: number) {
+    if (!projeto || indiceOrigem == null) {
+      return;
+    }
+    aplicarCuesNoProjetoDavincerebrothers(
+      aplicarRecorteOrigemUmParaUmDavincerebrothers(
+        projeto.cues,
+        indiceOrigem,
+        inicioVideo,
+        fimVideo,
+      ),
+    );
+  }
+
   if (!id) {
     return (
       <main>
@@ -308,6 +340,7 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
             aoAlterarTextoCue={aoAlterarTextoCueDavincerebrothers}
             aoExcluirCue={aoExcluirCueDavincerebrothers}
             aoReordenarCues={aoReordenarCuesDavincerebrothers}
+            aoAbrirOrigem={setIndiceOrigem}
           />
         </div>
       </section>
@@ -331,6 +364,18 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
           Baixar
         </button>
       </footer>
+      {cueOrigem ? (
+        <ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers
+          aberto
+          urlVideoSrc={urlVideoOrigem}
+          titulo={`Origem — cue #${(indiceOrigem ?? 0) + 1}`}
+          inicioVideoSegundos={cueOrigem.inicioVideoSegundos}
+          fimVideoSegundos={cueOrigem.fimVideoSegundos}
+          duracaoFonteSegundos={duracaoFonteOrigem}
+          onFechar={() => setIndiceOrigem(null)}
+          onAplicar={aoAplicarRecorteOrigemDavincerebrothers}
+        />
+      ) : null}
     </main>
   );
 }

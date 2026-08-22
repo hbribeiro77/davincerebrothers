@@ -19,6 +19,7 @@ type PropsListaCartoesCuesSortableDavincerebrothers = {
   aoAlterarTextoCue: (indice: number, texto: string) => void;
   aoExcluirCue: (indice: number) => void;
   aoReordenarCues: (de: number, para: number) => void;
+  aoAbrirOrigem: (indice: number) => void;
 };
 
 function CartaoCueSortableDavincerebrothers({
@@ -28,6 +29,7 @@ function CartaoCueSortableDavincerebrothers({
   aoSelecionar,
   aoAlterarTexto,
   aoExcluir,
+  aoAbrirOrigem,
 }: {
   cue: CueProjetoUiDavincerebrothers;
   indice: number;
@@ -35,6 +37,7 @@ function CartaoCueSortableDavincerebrothers({
   aoSelecionar: () => void;
   aoAlterarTexto: (texto: string) => void;
   aoExcluir: () => void;
+  aoAbrirOrigem: () => void;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: cue.id });
@@ -72,6 +75,9 @@ function CartaoCueSortableDavincerebrothers({
           rows={3}
           style={{ flex: 1 }}
         />
+        <button type="button" onClick={aoAbrirOrigem}>
+          Origem
+        </button>
         <button type="button" onClick={aoExcluir}>
           Excluir
         </button>
@@ -87,6 +93,7 @@ export function ComponenteListaCartoesCuesSortableDavincerebrothers({
   aoAlterarTextoCue,
   aoExcluirCue,
   aoReordenarCues,
+  aoAbrirOrigem,
 }: PropsListaCartoesCuesSortableDavincerebrothers) {
   const sensores = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -118,6 +125,7 @@ export function ComponenteListaCartoesCuesSortableDavincerebrothers({
               aoSelecionar={() => aoSelecionarIndice(indice)}
               aoAlterarTexto={(texto) => aoAlterarTextoCue(indice, texto)}
               aoExcluir={() => aoExcluirCue(indice)}
+              aoAbrirOrigem={() => aoAbrirOrigem(indice)}
             />
           ))}
         </ol>

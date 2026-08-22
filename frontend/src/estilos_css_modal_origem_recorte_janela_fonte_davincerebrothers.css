@@ -1,0 +1,176 @@
+.dv-modal-origem-recorte-root {
+  position: fixed;
+  inset: 0;
+  z-index: 12500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  box-sizing: border-box;
+}
+
+.dv-modal-origem-recorte-backdrop {
+  position: absolute;
+  inset: 0;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background: rgba(15, 23, 42, 0.55);
+  cursor: pointer;
+}
+
+.dv-modal-origem-recorte-painel {
+  position: relative;
+  z-index: 1;
+  width: min(960px, 96vw);
+  max-height: min(94vh, 860px);
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+}
+
+.dv-modal-origem-recorte-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 1rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.dv-modal-origem-recorte-titulo {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.dv-modal-origem-recorte-btn-icone {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #334155;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dv-modal-origem-recorte-corpo {
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-height: 0;
+  overflow: auto;
+}
+
+.dv-modal-origem-recorte-player-wrap {
+  background: #0f172a;
+  border-radius: 8px;
+  overflow: hidden;
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dv-modal-origem-recorte-video {
+  width: 100%;
+  max-height: 52vh;
+  display: block;
+  background: #000;
+  object-fit: contain;
+}
+
+.dv-modal-origem-recorte-placeholder {
+  color: #e2e8f0;
+  padding: 1.5rem;
+}
+
+.dv-modal-origem-recorte-controles {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.dv-modal-origem-recorte-controles input[type="range"] {
+  flex: 1;
+}
+
+.dv-modal-origem-recorte-tempo {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.dv-modal-origem-recorte-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.55rem;
+}
+
+.dv-modal-origem-recorte-tempos {
+  margin: 0;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: #334155;
+}
+
+.dv-modal-origem-recorte-btn {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #0f172a;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.25rem 0.6rem;
+  cursor: pointer;
+}
+
+.dv-modal-origem-recorte-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  color: #475569;
+  cursor: pointer;
+}
+
+.dv-modal-origem-recorte-ajuda,
+.dv-modal-origem-recorte-erro {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.dv-modal-origem-recorte-ajuda {
+  color: #64748b;
+}
+
+.dv-modal-origem-recorte-erro {
+  color: #b91c1c;
+}
+
+.dv-modal-origem-recorte-rodape {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.55rem 1.1rem 0.75rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.dv-modal-origem-recorte-aplicar {
+  background: #1d4ed8;
+  color: #fff;
+  border: 1px solid #1d4ed8;
+  border-radius: 6px;
+  padding: 0.3rem 0.75rem;
+  cursor: pointer;
+}

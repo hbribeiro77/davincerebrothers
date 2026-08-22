@@ -105,6 +105,48 @@ def _alinhar_audio_e_sem_narracao_cue_davincerebrothers(
     return cue
 
 
+def _janela_video_cue_diferiu_davincerebrothers(
+    antiga: CueProjetoDavincerebrothers | None,
+    nova: CueProjetoDavincerebrothers,
+) -> bool:
+    if antiga is None:
+        return True
+    return (
+        abs(antiga.inicio_video_segundos - nova.inicio_video_segundos) > 1e-3
+        or abs(antiga.fim_video_segundos - nova.fim_video_segundos) > 1e-3
+    )
+
+
+async def _reextrair_wavs_quando_janela_origem_mudou_davincerebrothers(
+    pasta_projeto: Path,
+    cues_antigas: list[CueProjetoDavincerebrothers],
+    cues_novas: list[CueProjetoDavincerebrothers],
+) -> None:
+    antigas_por_id = {cue.id: cue for cue in cues_antigas}
+    pasta_fontes = pasta_projeto / "fontes"
+    for cue in cues_novas:
+        if cue.audio != "original":
+            continue
+        if not _janela_video_cue_diferiu_davincerebrothers(antigas_por_id.get(cue.id), cue):
+            continue
+        try:
+            caminho_fonte = resolver_caminho_arquivo_fonte_por_id_davincerebrothers(
+                pasta_fontes,
+                cue.id_fonte_video,
+            )
+        except ErroFonteMidiaDavincerebrothers as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            await extrair_wav_da_janela_fonte_davincerebrothers(
+                caminho_video=caminho_fonte,
+                inicio=cue.inicio_video_segundos,
+                fim=cue.fim_video_segundos,
+                caminho_wav=caminho_wav_da_cue_davincerebrothers(pasta_projeto, cue.id),
+            )
+        except ErroFfmpegDavincerebrothers as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 def _apagar_wavs_orfaos_e_de_silencio_davincerebrothers(
     pasta_projeto: Path,
     cues: list[CueProjetoDavincerebrothers],
@@ -177,13 +219,14 @@ def api_obter_projeto_davincerebrothers(projeto_id: str) -> dict:
 
 
 @app.patch("/api/projetos/{projeto_id}")
-def api_salvar_projeto_davincerebrothers(projeto_id: str, corpo: dict) -> dict:
+async def api_salvar_projeto_davincerebrothers(projeto_id: str, corpo: dict) -> dict:
     data_dir = obter_diretorio_dados_davincerebrothers()
     try:
         projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
     except FileNotFoundError:
         raise _http_projeto_nao_encontrado_davincerebrothers()
 
+    cues_antigas = list(projeto.cues)
     if "titulo" in corpo:
         projeto.titulo = str(corpo["titulo"])
     encode_bruto = corpo.get("encode")
@@ -203,6 +246,9 @@ def api_salvar_projeto_davincerebrothers(projeto_id: str, corpo: dict) -> dict:
     projeto.atualizado_em = _agora_utc_iso_davincerebrothers()
     pasta = pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
     _apagar_wavs_orfaos_e_de_silencio_davincerebrothers(pasta, projeto.cues)
+    await _reextrair_wavs_quando_janela_origem_mudou_davincerebrothers(
+        pasta, cues_antigas, projeto.cues
+    )
     gravar_projeto_json_davincerebrothers(pasta, projeto)
     gravar_vtt_derivado_exportacao_davincerebrothers(pasta, projeto.cues)
     return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)

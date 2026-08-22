@@ -1,6 +1,16 @@
+import shutil
+import wave
+
+import pytest
 from fastapi.testclient import TestClient
 
 from davincerebrothers_backend.main import app
+from davincerebrothers_backend.modulo_configuracao_diretorio_dados_davincerebrothers import (
+    obter_diretorio_dados_davincerebrothers,
+)
+from helper_criar_mp4_fixture_ffmpeg_davincerebrothers import (
+    criar_mp4_colorido_com_audio_seno_davincerebrothers,
+)
 from davincerebrothers_backend.modulo_gerar_vtt_derivado_cues_projeto_davincerebrothers import (
     gerar_conteudo_webvtt_das_cues_davincerebrothers,
 )
@@ -134,3 +144,43 @@ def test_patch_apaga_wav_orfao_de_cue_removida(data_dir_tmp) -> None:
     assert r.status_code == 200
     assert wav_vivo.is_file()
     assert not wav_orfao.exists()
+
+
+def _duracao_wav_segundos_davincerebrothers(caminho) -> float:
+    with wave.open(str(caminho), "rb") as wf:
+        return wf.getnframes() / float(wf.getframerate())
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg")
+def test_patch_encolhe_janela_original_e_reextrai_wav_com_duracao_da_janela(
+    data_dir_tmp, tmp_path
+) -> None:
+    cliente = TestClient(app)
+    criado = cliente.post("/api/projetos", json={"titulo": "Recorte origem"}).json()
+    mp4 = criar_mp4_colorido_com_audio_seno_davincerebrothers(tmp_path / "clip-origem.mp4")
+    importado = cliente.post(
+        f"/api/projetos/{criado['id']}/fontes",
+        files={"arquivo": ("clip-origem.mp4", mp4.read_bytes(), "video/mp4")},
+    )
+    assert importado.status_code == 200
+    corpo = importado.json()
+    cue = corpo["cues"][0]
+    pasta = obter_diretorio_dados_davincerebrothers() / "projetos" / criado["id"]
+    wav = caminho_wav_da_cue_davincerebrothers(pasta, cue["id"])
+    assert wav.is_file()
+    duracao_antes = _duracao_wav_segundos_davincerebrothers(wav)
+    assert duracao_antes == pytest.approx(2.0, abs=0.25)
+
+    cue["inicio_video_segundos"] = 0.5
+    cue["fim_video_segundos"] = 1.5
+    cue["inicio_timeline_segundos"] = 0.0
+    cue["fim_timeline_segundos"] = 1.0
+    corpo["cues"] = [cue]
+
+    r = cliente.patch(f"/api/projetos/{criado['id']}", json=corpo)
+
+    assert r.status_code == 200
+    assert wav.is_file()
+    duracao_depois = _duracao_wav_segundos_davincerebrothers(wav)
+    assert duracao_depois == pytest.approx(1.0, abs=0.15)
+    assert duracao_depois < duracao_antes - 0.4

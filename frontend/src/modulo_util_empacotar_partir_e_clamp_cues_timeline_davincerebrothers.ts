@@ -59,6 +59,23 @@ export function reordenarCuesEmpacotandoTimelineDavincerebrothers(
   return empacotarCuesTimelineSemGapsDavincerebrothers(arrayMove(cues, de, para));
 }
 
+export function aplicarRecorteOrigemUmParaUmDavincerebrothers(
+  cues: CueProjetoUiDavincerebrothers[],
+  indice: number,
+  novoInicio: number,
+  novoFim: number,
+): CueProjetoUiDavincerebrothers[] {
+  if (indice < 0 || indice >= cues.length) {
+    return [...cues];
+  }
+  const atualizadas = cues.map((cue, i) =>
+    i === indice
+      ? { ...cue, inicioVideoSegundos: novoInicio, fimVideoSegundos: novoFim }
+      : cue,
+  );
+  return empacotarCuesTimelineSemGapsDavincerebrothers(atualizadas);
+}
+
 export function clampJanelaVideoCueDentroDaDuracaoFonteDavincerebrothers(
   inicioVideoSegundos: number,
   fimVideoSegundos: number,
