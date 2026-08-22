@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shutil
 import subprocess
@@ -28,6 +29,8 @@ NOME_ARQUIVO_PROJETO_VERSAO_DAVINCEREBROTHERS = "projeto.json"
 NOME_PASTA_AUDIO_VERSAO_DAVINCEREBROTHERS = "audio"
 
 _RE_ID_VERSAO = re.compile(r"^v(\d{4,})$")
+
+_log = logging.getLogger(__name__)
 
 
 class ErroVersaoVideoProjetoDavincerebrothers(ValueError):
@@ -118,6 +121,58 @@ def _proximo_id_versao_davincerebrothers(manifesto: dict[str, Any]) -> str:
         if m:
             maior = max(maior, int(m.group(1)))
     return f"v{maior + 1:04d}"
+
+
+def _renomear_caminho_davincerebrothers(origem: Path, destino: Path) -> None:
+    """Ponto único de renomeação do swap, para poder injetar falha em teste."""
+    origem.rename(destino)
+
+
+def _apagar_caminho_davincerebrothers(caminho: Path) -> None:
+    if caminho.is_dir():
+        shutil.rmtree(caminho, ignore_errors=True)
+    else:
+        caminho.unlink(missing_ok=True)
+
+
+def _trocar_por_staging_guardando_o_atual_de_lado_davincerebrothers(
+    trocas: list[tuple[Path, Path]],
+) -> None:
+    """Renomeia o atual para `.old`, põe o staging no lugar e só então apaga o `.old`.
+
+    O `rmtree` do atual antes do rename perdia a exportação viva quando o MP4 estava
+    travado (o `FileResponse` do vídeo serve exatamente esse arquivo no Windows).
+    """
+    movidos_de_lado: list[tuple[Path, Path]] = []
+    trocados: list[Path] = []
+    try:
+        for vivo, staging in trocas:
+            if not staging.exists():
+                continue
+            if vivo.exists():
+                antigo = vivo.with_name(f"{vivo.name}.old")
+                _apagar_caminho_davincerebrothers(antigo)
+                _renomear_caminho_davincerebrothers(vivo, antigo)
+                movidos_de_lado.append((vivo, antigo))
+            _renomear_caminho_davincerebrothers(staging, vivo)
+            trocados.append(vivo)
+    except Exception:
+        for vivo in trocados:
+            _apagar_caminho_davincerebrothers(vivo)
+        for vivo, antigo in movidos_de_lado:
+            try:
+                if antigo.exists() and not vivo.exists():
+                    _renomear_caminho_davincerebrothers(antigo, vivo)
+            except OSError:
+                _log.error(
+                    "Rollback não devolveu %s; o conteúdo anterior está em %s",
+                    vivo,
+                    antigo,
+                    exc_info=True,
+                )
+        raise
+    for _vivo, antigo in movidos_de_lado:
+        _apagar_caminho_davincerebrothers(antigo)
 
 
 def _copiar_se_existir_davincerebrothers(origem: Path, destino: Path) -> bool:
@@ -271,7 +326,7 @@ def tornar_versao_video_projeto_atual_davincerebrothers(
     pasta_projeto: Path,
     versao_id: str,
 ) -> dict[str, Any]:
-    """Restaura snapshot para o working set. Só marca atual após cópia bem-sucedida."""
+    """Restaura snapshot para o working set: copia para staging, troca e então marca atual."""
     pasta = caminho_pasta_versao_video_projeto_davincerebrothers(pasta_projeto, versao_id)
     mp4_src = pasta / NOME_ARQUIVO_VIDEO_VERSAO_DAVINCEREBROTHERS
     if not mp4_src.is_file():
@@ -287,12 +342,16 @@ def tornar_versao_video_projeto_atual_davincerebrothers(
     audio_tmp = pasta_projeto / "audio_tmp"
     projeto_tmp = pasta_projeto / f"{NOME_ARQUIVO_PROJETO_VERSAO_DAVINCEREBROTHERS}.tmp"
 
+    exportacoes = pasta_projeto / "exportacoes"
+    audio_vivo = pasta_projeto / NOME_PASTA_AUDIO_VERSAO_DAVINCEREBROTHERS
+    projeto_vivo = pasta_projeto / NOME_ARQUIVO_PROJETO_VERSAO_DAVINCEREBROTHERS
+
     def _limpar_staging_working_set() -> None:
-        for caminho in (exportacoes_tmp, audio_tmp):
+        # Os `.old` são do swap e ficam com ele: apagar aqui destruiria um backup que
+        # o rollback não conseguiu devolver.
+        for caminho in (exportacoes_tmp, audio_tmp, projeto_tmp):
             if caminho.exists():
-                shutil.rmtree(caminho, ignore_errors=True)
-        if projeto_tmp.exists():
-            projeto_tmp.unlink(missing_ok=True)
+                _apagar_caminho_davincerebrothers(caminho)
 
     _limpar_staging_working_set()
     try:
@@ -308,17 +367,13 @@ def tornar_versao_video_projeto_atual_davincerebrothers(
         if wavs_src.is_dir():
             shutil.copytree(wavs_src, audio_tmp)
 
-        exportacoes = pasta_projeto / "exportacoes"
-        if exportacoes.exists():
-            shutil.rmtree(exportacoes)
-        exportacoes_tmp.rename(exportacoes)
-        if projeto_tmp.is_file():
-            projeto_tmp.replace(pasta_projeto / NOME_ARQUIVO_PROJETO_VERSAO_DAVINCEREBROTHERS)
-        wavs_dst = pasta_projeto / NOME_PASTA_AUDIO_VERSAO_DAVINCEREBROTHERS
-        if audio_tmp.is_dir():
-            if wavs_dst.exists():
-                shutil.rmtree(wavs_dst)
-            audio_tmp.rename(wavs_dst)
+        _trocar_por_staging_guardando_o_atual_de_lado_davincerebrothers(
+            [
+                (exportacoes, exportacoes_tmp),
+                (projeto_vivo, projeto_tmp),
+                (audio_vivo, audio_tmp),
+            ]
+        )
     except Exception as exc:
         raise ErroVersaoVideoProjetoDavincerebrothers(
             f"Falha ao restaurar a versão {versao_id}; o atual não foi alterado."

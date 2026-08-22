@@ -264,6 +264,108 @@ def test_tornar_atual_restaura_snapshot_sem_mudar_atual_se_copia_falhar(
         assert manifesto_depois["versao_atual_id"] == "v0001"
 
 
+def _montar_projeto_com_working_set_e_snapshot_v0002(pasta: Path) -> dict[str, object]:
+    exportacoes = pasta / "exportacoes"
+    audio_atual = pasta / "audio"
+    exportacoes.mkdir(parents=True)
+    audio_atual.mkdir()
+    atual = {
+        "video": b"VIDEO_ATUAL_WORKING_SET" + (b"\x00" * 120),
+        "projeto": '{"titulo":"working-set-atual"}\n',
+        "wav": b"WAV_ATUAL_WORKING_SET",
+    }
+    (exportacoes / "video.mp4").write_bytes(atual["video"])
+    (exportacoes / "legendas.vtt").write_text(
+        "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\natual\n", encoding="utf-8"
+    )
+    (pasta / "projeto.json").write_text(atual["projeto"], encoding="utf-8")
+    (audio_atual / "cue_atual.wav").write_bytes(atual["wav"])
+
+    v0002 = pasta / "versoes" / "v0002"
+    (v0002 / "audio").mkdir(parents=True)
+    (v0002 / "video.mp4").write_bytes(b"VIDEO_V0002_SNAPSHOT" + (b"\x11" * 120))
+    (v0002 / "legendas.vtt").write_text(
+        "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nv0002\n", encoding="utf-8"
+    )
+    (v0002 / "projeto.json").write_text('{"titulo":"snapshot-v0002"}\n', encoding="utf-8")
+    (v0002 / "audio" / "cue_v0002.wav").write_bytes(b"WAV_V0002")
+    (v0002 / "meta.json").write_text(
+        json.dumps(
+            {
+                "id": "v0002",
+                "criado_em": "2026-08-22T00:00:00Z",
+                "origem": "gerar-video",
+                "duracao_segundos": 1.0,
+                "tem_thumbnail": False,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (pasta / "versoes" / "manifesto.json").write_text(
+        json.dumps(
+            {
+                "versao": 1,
+                "versao_atual_id": "v0001",
+                "versoes": [
+                    {"id": "v0001", "criado_em": "2026-08-21T00:00:00Z", "origem": "gerar-video", "duracao_segundos": 1.0, "tem_thumbnail": False},
+                    {"id": "v0002", "criado_em": "2026-08-22T00:00:00Z", "origem": "gerar-video", "duracao_segundos": 1.0, "tem_thumbnail": False},
+                ],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return atual
+
+
+def _afirmar_working_set_intacto_davincerebrothers(pasta: Path, atual: dict[str, object]) -> None:
+    assert (pasta / "exportacoes" / "video.mp4").read_bytes() == atual["video"]
+    assert (pasta / "exportacoes" / "legendas.vtt").read_text(encoding="utf-8").endswith("atual\n")
+    assert (pasta / "projeto.json").read_text(encoding="utf-8") == atual["projeto"]
+    assert (pasta / "audio" / "cue_atual.wav").read_bytes() == atual["wav"]
+    assert not (pasta / "audio" / "cue_v0002.wav").exists()
+    manifesto = json.loads((pasta / "versoes" / "manifesto.json").read_text(encoding="utf-8"))
+    assert manifesto["versao_atual_id"] == "v0001"
+
+
+def test_tornar_atual_falha_no_swap_do_audio_deixa_working_set_intacto(tmp_path, monkeypatch) -> None:
+    """I7: o rmtree do vivo antes do rename perdia a exportação atual se o swap falhasse."""
+    from davincerebrothers_backend import (
+        modulo_persistencia_versoes_video_projeto_davincerebrothers as modulo_versoes,
+    )
+    from davincerebrothers_backend.modulo_persistencia_versoes_video_projeto_davincerebrothers import (
+        ErroVersaoVideoProjetoDavincerebrothers,
+        tornar_versao_video_projeto_atual_davincerebrothers,
+    )
+
+    pasta = tmp_path / "projetos" / "proj-restore-swap"
+    atual = _montar_projeto_com_working_set_e_snapshot_v0002(pasta)
+    renomear_real = modulo_versoes._renomear_caminho_davincerebrothers
+
+    def renomear_falhando_ao_por_o_audio_no_lugar(origem: Path, destino: Path) -> None:
+        if Path(origem).name == "audio_tmp":
+            raise OSError("falha simulada ao renomear audio_tmp para audio")
+        renomear_real(origem, destino)
+
+    monkeypatch.setattr(
+        modulo_versoes,
+        "_renomear_caminho_davincerebrothers",
+        renomear_falhando_ao_por_o_audio_no_lugar,
+    )
+
+    with pytest.raises(ErroVersaoVideoProjetoDavincerebrothers, match="não foi alterado"):
+        tornar_versao_video_projeto_atual_davincerebrothers(pasta_projeto=pasta, versao_id="v0002")
+
+    _afirmar_working_set_intacto_davincerebrothers(pasta, atual)
+    assert not (pasta / "exportacoes.old").exists()
+    assert not (pasta / "audio.old").exists()
+    assert not (pasta / "projeto.json.old").exists()
+    assert not (pasta / "exportacoes_tmp").exists()
+    assert not (pasta / "audio_tmp").exists()
+
+
 def test_tornar_atual_falha_no_meio_da_copia_deixa_working_set_intacto(
     tmp_path, monkeypatch
 ) -> None:
