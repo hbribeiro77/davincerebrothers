@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 from pathlib import Path
 
 
@@ -17,4 +16,12 @@ def obter_diretorio_dados_davincerebrothers() -> Path:
 
 
 def ffmpeg_esta_disponivel_davincerebrothers() -> bool:
-    return shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+    from davincerebrothers_backend.modulo_resolver_executavel_ffmpeg_ffprobe_davincerebrothers import (
+        resolver_caminho_ffmpeg_davincerebrothers,
+        resolver_caminho_ffprobe_davincerebrothers,
+    )
+
+    return (
+        resolver_caminho_ffmpeg_davincerebrothers() is not None
+        and resolver_caminho_ffprobe_davincerebrothers() is not None
+    )

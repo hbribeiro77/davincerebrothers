@@ -46,6 +46,14 @@ def _gravar_projeto_json_davincerebrothers(pasta_projeto: Path, projeto: Projeto
     )
 
 
+def gravar_projeto_json_davincerebrothers(pasta_projeto: Path, projeto: ProjetoDavincerebrothers) -> None:
+    _gravar_projeto_json_davincerebrothers(pasta_projeto, projeto)
+
+
+def pasta_do_projeto_davincerebrothers(data_dir: Path, projeto_id: str) -> Path:
+    return _pasta_do_projeto_davincerebrothers(data_dir, projeto_id)
+
+
 def criar_projeto_vazio_davincerebrothers(*, data_dir: Path, titulo: str) -> ProjetoDavincerebrothers:
     agora = _agora_utc_iso_davincerebrothers()
     projeto = ProjetoDavincerebrothers(
