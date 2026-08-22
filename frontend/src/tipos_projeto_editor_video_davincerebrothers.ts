@@ -12,7 +12,35 @@ export type CueProjetoUiDavincerebrothers = {
   semNarracao: boolean;
 };
 
+export type EncodeProjetoUiDavincerebrothers = {
+  largura: number;
+  altura: number;
+  fps: number;
+};
+
 export type ProjetoUiDavincerebrothers = {
   titulo: string;
   cues: CueProjetoUiDavincerebrothers[];
+};
+
+export type ProjetoComMetadadosUiDavincerebrothers = ProjetoUiDavincerebrothers & {
+  id: string;
+  versaoSchema: number;
+  criadoEm: string;
+  atualizadoEm: string;
+  encode: EncodeProjetoUiDavincerebrothers;
+};
+
+export type FonteMidiaUiDavincerebrothers = {
+  id: string;
+  nomeArquivo: string;
+  nomeOriginal: string;
+  criadoEm: string;
+  tamanhoBytes: number;
+  duracaoSegundos: number;
+};
+
+export type ProjetoDetalheUiDavincerebrothers = ProjetoComMetadadosUiDavincerebrothers & {
+  fontes: FonteMidiaUiDavincerebrothers[];
+  ffmpegDisponivel: boolean;
 };
