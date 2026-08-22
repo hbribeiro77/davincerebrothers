@@ -32,7 +32,6 @@ from davincerebrothers_backend.modulo_gerar_vtt_derivado_cues_projeto_davincereb
 )
 from davincerebrothers_backend.modulo_modelo_projeto_json_davincerebrothers import (
     CueProjetoDavincerebrothers,
-    EncodeProjetoDavincerebrothers,
     ProjetoDavincerebrothers,
 )
 from davincerebrothers_backend.modulo_partir_e_empacotar_cues_timeline_projeto_davincerebrothers import (
@@ -223,19 +222,6 @@ async def _reextrair_wavs_para_temporarios_quando_janela_origem_mudou_davincereb
         _descartar_reextracoes_pendentes_davincerebrothers(pendentes)
         raise
     return pendentes, resultado
-
-
-def aplicar_encode_do_corpo_davincerebrothers(
-    projeto: ProjetoDavincerebrothers,
-    encode_bruto: object,
-) -> None:
-    if not isinstance(encode_bruto, dict):
-        return
-    projeto.encode = EncodeProjetoDavincerebrothers(
-        largura=int(encode_bruto.get("largura", projeto.encode.largura)),
-        altura=int(encode_bruto.get("altura", projeto.encode.altura)),
-        fps=int(encode_bruto.get("fps", projeto.encode.fps)),
-    )
 
 
 def _conteudo_ou_none_davincerebrothers(caminho: Path) -> bytes | None:

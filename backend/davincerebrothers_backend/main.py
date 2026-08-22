@@ -87,6 +87,7 @@ EXTENSOES_VIDEO_DAVINCEREBROTHERS = {".mp4", ".webm", ".mkv", ".mov"}
 TETO_UPLOAD_BYTES_DAVINCEREBROTHERS = 2 * 1024**3
 MENSAGEM_FFMPEG_AUSENTE_DAVINCEREBROTHERS = "ffmpeg/ffprobe não encontrados no PATH."
 
+
 @asynccontextmanager
 async def _ciclo_de_vida_api_davincerebrothers(_app: FastAPI) -> AsyncIterator[None]:
     resetar_geracoes_travadas_sem_tarefa_viva_davincerebrothers(
