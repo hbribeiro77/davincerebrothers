@@ -34,6 +34,7 @@ async def extrair_wav_da_janela_fonte_davincerebrothers(
         await extrair_audio_wav_de_video_para_caminho(
             caminho_video=caminho_video,
             caminho_audio_wav=temporario,
+            forcar_mono=False,
         )
         await extrair_trecho_wav_de_arquivo_wav_por_inicio_e_duracao_segundos_para_caminho(
             caminho_wav_entrada=temporario,
