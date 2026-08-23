@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { CueProjetoUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
@@ -23,6 +23,15 @@ export type PropsComponentePlayerVideoControlesEFaixaCuesDavincerebrothers = {
   indiceCueAtiva: number;
   aoClicarCue: (indice: number) => void;
   legendasLigadas: boolean;
+  modoReproducao?: "timeline" | "fonte";
+  duracaoFonteSegundos?: number;
+  classNameEnvoltorio?: string;
+  classNameVideo?: string;
+  conteudoExtraNaLinhaAcoes?: ReactNode;
+  aoLoadedMetadata?: () => void;
+  limitarAoTrechoDaCueAtiva?: boolean;
+  aoPlay?: () => void;
+  aoPause?: () => void;
 };
 
 function IconePlayVideoDavincerebrothers() {
@@ -68,21 +77,29 @@ function ComponenteFaixaCuesTimelineDavincerebrothers({
   duracaoSegundos,
   indiceAtiva,
   aoClicarCue,
+  usarTemposDaFonte,
 }: {
   cues: CueProjetoUiDavincerebrothers[];
   duracaoSegundos: number;
   indiceAtiva: number;
   aoClicarCue: (indice: number) => void;
+  usarTemposDaFonte?: boolean;
 }) {
   if (!(duracaoSegundos > 0) || cues.length === 0) {
     return null;
   }
+  const idFonteFiltro = usarTemposDaFonte ? cues[indiceAtiva]?.idFonteVideo || "" : "";
 
   return (
     <div className="dv-video-player-faixa-cues" role="list" aria-label="Trechos das cues na timeline">
       {cues.map((cue, indice) => {
-        const inicio = Math.max(0, Math.min(cue.inicioTimelineSegundos, duracaoSegundos));
-        const fim = Math.max(inicio, Math.min(cue.fimTimelineSegundos, duracaoSegundos));
+        if (idFonteFiltro && cue.idFonteVideo !== idFonteFiltro) {
+          return null;
+        }
+        const inicioBruto = usarTemposDaFonte ? cue.inicioVideoSegundos : cue.inicioTimelineSegundos;
+        const fimBruto = usarTemposDaFonte ? cue.fimVideoSegundos : cue.fimTimelineSegundos;
+        const inicio = Math.max(0, Math.min(inicioBruto, duracaoSegundos));
+        const fim = Math.max(inicio, Math.min(fimBruto, duracaoSegundos));
         const larguraPct = ((fim - inicio) / duracaoSegundos) * 100;
         const esquerdaPct = (inicio / duracaoSegundos) * 100;
         if (!(larguraPct > 0)) {
@@ -122,6 +139,15 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
   indiceCueAtiva,
   aoClicarCue,
   legendasLigadas,
+  modoReproducao = "timeline",
+  duracaoFonteSegundos = 0,
+  classNameEnvoltorio,
+  classNameVideo,
+  conteudoExtraNaLinhaAcoes,
+  aoLoadedMetadata,
+  limitarAoTrechoDaCueAtiva = false,
+  aoPlay,
+  aoPause,
 }: PropsComponentePlayerVideoControlesEFaixaCuesDavincerebrothers) {
   const [videoMontado, setVideoMontado] = useState<HTMLVideoElement | null>(null);
   const [tempoAtualSegundos, setTempoAtualSegundos] = useState(0);
@@ -130,6 +156,8 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
   const [volume, setVolume] = useState(1);
   const [velocidadeReproducao, setVelocidadeReproducao] = useState(1);
   const [arrastandoBarraProgresso, setArrastandoBarraProgresso] = useState(false);
+  const [duracaoFonteVideo, setDuracaoFonteVideo] = useState(0);
+  const modoFonte = modoReproducao === "fonte";
 
   const cuesRef = useRef(cues);
   cuesRef.current = cues;
@@ -146,8 +174,18 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
   const arrastandoBarraRef = useRef(false);
   const queriaTocarRef = useRef(false);
   const seekTimelinePendenteRef = useRef<number | null>(null);
+  const aoPlayRef = useRef(aoPlay);
+  aoPlayRef.current = aoPlay;
+  const aoPauseRef = useRef(aoPause);
+  aoPauseRef.current = aoPause;
+  const limitarAoTrechoDaCueAtivaRef = useRef(limitarAoTrechoDaCueAtiva);
+  limitarAoTrechoDaCueAtivaRef.current = limitarAoTrechoDaCueAtiva;
 
-  const duracaoSegundos = somarDuracaoTimelineCuesDavincerebrothers(cues);
+  const duracaoSegundos = modoFonte
+    ? duracaoFonteVideo > 0
+      ? duracaoFonteVideo
+      : duracaoFonteSegundos
+    : somarDuracaoTimelineCuesDavincerebrothers(cues);
   const textoOverlay = obterTextoOverlayCueNoTempoTimelineDavincerebrothers(
     cues,
     tempoAtualSegundos,
@@ -181,6 +219,20 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
 
   const aplicarTempoTimelineDavincerebrothers = useCallback(
     (tempoTimelineSegundos: number) => {
+      if (modoFonte) {
+        const video = videoRef.current;
+        const t = Math.max(0, tempoTimelineSegundos);
+        setTempoAtualSegundos(t);
+        tempoAtualRef.current = t;
+        if (video) {
+          try {
+            video.currentTime = t;
+          } catch {
+            /* seek prematuro */
+          }
+        }
+        return;
+      }
       const lista = cuesRef.current;
       const duracao = somarDuracaoTimelineCuesDavincerebrothers(lista);
       const t = Math.max(0, duracao > 0 ? Math.min(tempoTimelineSegundos, duracao) : tempoTimelineSegundos);
@@ -205,13 +257,26 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
         aplicarCurrentTimeNaFonteDavincerebrothers(video, t, indiceAlvo);
       }
     },
-    [aplicarCurrentTimeNaFonteDavincerebrothers, videoRef],
+    [aplicarCurrentTimeNaFonteDavincerebrothers, modoFonte, videoRef],
   );
 
   useEffect(() => {
     const lista = cuesRef.current;
     const cue = lista[indiceCueAtiva];
     if (!cue) {
+      return;
+    }
+    if (modoFonte) {
+      const video = videoRef.current;
+      try {
+        if (video) {
+          video.currentTime = cue.inicioVideoSegundos;
+        }
+      } catch {
+        /* seek prematuro */
+      }
+      setTempoAtualSegundos(cue.inicioVideoSegundos);
+      tempoAtualRef.current = cue.inicioVideoSegundos;
       return;
     }
     const t = tempoAtualRef.current;
@@ -232,10 +297,14 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
     aplicarCurrentTimeNaFonteDavincerebrothers,
     aplicarTempoTimelineDavincerebrothers,
     indiceCueAtiva,
+    modoFonte,
     videoRef,
   ]);
 
   useEffect(() => {
+    if (modoFonte) {
+      return;
+    }
     const lista = cues;
     const resolucao = resolverIndiceCueParaTempoAposReconstruirListaDavincerebrothers(
       lista,
@@ -250,7 +319,7 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
     }
     indiceCueAtivaRef.current = resolucao.indice;
     aoClicarCueRef.current(resolucao.indice);
-  }, [cues]);
+  }, [cues, modoFonte]);
 
   useEffect(() => {
     const video = videoMontado;
@@ -260,6 +329,27 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
 
     const aoTimeUpdate = () => {
       if (arrastandoBarraRef.current) {
+        return;
+      }
+      if (modoFonte) {
+        const t = video.currentTime || 0;
+        setTempoAtualSegundos(t);
+        tempoAtualRef.current = t;
+        if (limitarAoTrechoDaCueAtivaRef.current && !video.paused) {
+          const cueFonte = cuesRef.current[indiceCueAtivaRef.current];
+          if (cueFonte && t >= cueFonte.fimVideoSegundos - 0.05) {
+            queriaTocarRef.current = false;
+            video.pause();
+            try {
+              video.currentTime = Math.max(
+                cueFonte.inicioVideoSegundos,
+                cueFonte.fimVideoSegundos - 0.05,
+              );
+            } catch {
+              /* seek prematuro */
+            }
+          }
+        }
         return;
       }
       const lista = cuesRef.current;
@@ -318,12 +408,14 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
       tempoAtualRef.current = limitado;
     };
 
-    const aoPlay = () => {
+    const aoPlayInterno = () => {
       setPausado(false);
       queriaTocarRef.current = true;
+      aoPlayRef.current?.();
     };
-    const aoPause = () => {
+    const aoPauseInterno = () => {
       setPausado(true);
+      aoPauseRef.current?.();
     };
     const aoVolume = () => {
       setMudo(video.muted);
@@ -332,8 +424,8 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
 
     video.addEventListener("timeupdate", aoTimeUpdate);
     video.addEventListener("seeked", aoTimeUpdate);
-    video.addEventListener("play", aoPlay);
-    video.addEventListener("pause", aoPause);
+    video.addEventListener("play", aoPlayInterno);
+    video.addEventListener("pause", aoPauseInterno);
     video.addEventListener("volumechange", aoVolume);
     setPausado(video.paused);
     setMudo(video.muted);
@@ -343,11 +435,11 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
     return () => {
       video.removeEventListener("timeupdate", aoTimeUpdate);
       video.removeEventListener("seeked", aoTimeUpdate);
-      video.removeEventListener("play", aoPlay);
-      video.removeEventListener("pause", aoPause);
+      video.removeEventListener("play", aoPlayInterno);
+      video.removeEventListener("pause", aoPauseInterno);
       video.removeEventListener("volumechange", aoVolume);
     };
-  }, [aplicarCurrentTimeNaFonteDavincerebrothers, videoMontado]);
+  }, [aplicarCurrentTimeNaFonteDavincerebrothers, modoFonte, videoMontado]);
 
   useEffect(() => {
     if (!arrastandoBarraProgresso) {
@@ -377,7 +469,16 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
       video.pause();
       return;
     }
-    if (duracaoSegundos > 0 && tempoAtualSegundos >= duracaoSegundos - 0.05) {
+    if (modoFonte && limitarAoTrechoDaCueAtiva) {
+      const cueFonte = cues[indiceCueAtiva];
+      if (
+        cueFonte &&
+        (video.currentTime < cueFonte.inicioVideoSegundos ||
+          video.currentTime >= cueFonte.fimVideoSegundos - 0.05)
+      ) {
+        aplicarTempoTimelineDavincerebrothers(cueFonte.inicioVideoSegundos);
+      }
+    } else if (duracaoSegundos > 0 && tempoAtualSegundos >= duracaoSegundos - 0.05) {
       aplicarTempoTimelineDavincerebrothers(0);
     }
     queriaTocarRef.current = true;
@@ -430,7 +531,9 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
     if (!cue) {
       return;
     }
-    aplicarTempoTimelineDavincerebrothers(cue.inicioTimelineSegundos);
+    aplicarTempoTimelineDavincerebrothers(
+      modoFonte ? cue.inicioVideoSegundos : cue.inicioTimelineSegundos,
+    );
     if (indice !== indiceCueAtiva) {
       aoClicarCue(indice);
     }
@@ -441,7 +544,27 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
     if (!video) {
       return;
     }
+    if (Number.isFinite(video.duration) && video.duration > 0) {
+      setDuracaoFonteVideo(video.duration);
+    }
     video.playbackRate = velocidadeReproducao;
+    aoLoadedMetadata?.();
+    if (modoFonte) {
+      const cue = cuesRef.current[indiceCueAtivaRef.current];
+      if (cue) {
+        try {
+          video.currentTime = cue.inicioVideoSegundos;
+        } catch {
+          /* seek prematuro */
+        }
+        setTempoAtualSegundos(cue.inicioVideoSegundos);
+        tempoAtualRef.current = cue.inicioVideoSegundos;
+      }
+      if (queriaTocarRef.current) {
+        void video.play().catch(() => undefined);
+      }
+      return;
+    }
     const pendente = seekTimelinePendenteRef.current;
     seekTimelinePendenteRef.current = null;
     const t = pendente ?? tempoAtualRef.current;
@@ -467,12 +590,16 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
     ) : null;
 
   return (
-    <div className="dv-video-player-envoltorio">
+    <div
+      className={
+        "dv-video-player-envoltorio" + (classNameEnvoltorio ? ` ${classNameEnvoltorio}` : "")
+      }
+    >
       <div className="dv-video-player-area-midia">
         {urlVideoSrc ? (
           <video
             ref={atribuirRefVideo}
-            className="dv-video"
+            className={"dv-video" + (classNameVideo ? ` ${classNameVideo}` : "")}
             src={urlVideoSrc}
             playsInline
             preload="metadata"
@@ -493,7 +620,12 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
         }
         onClick={(evento) => evento.stopPropagation()}
       >
-        <div className="dv-video-player-controles-linha-acoes">
+        <div
+          className={
+            "dv-video-player-controles-linha-acoes" +
+            (conteudoExtraNaLinhaAcoes ? " dv-video-player-controles-linha-acoes--com-extra" : "")
+          }
+        >
           <button
             type="button"
             className="dv-video-player-btn-icone"
@@ -509,6 +641,9 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
             <span className="dv-video-player-tempo-separador">/</span>
             {duracaoValida ? formatarSegundosComoMmSsDavincerebrothers(duracaoSegundos) : "0:00"}
           </span>
+          {conteudoExtraNaLinhaAcoes ? (
+            <div className="dv-video-player-controles-extra">{conteudoExtraNaLinhaAcoes}</div>
+          ) : null}
           <div className="dv-video-player-controles-grupo-direita">
             <button
               type="button"
@@ -571,6 +706,7 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
               duracaoSegundos={maxBarra}
               indiceAtiva={indiceCueAtiva}
               aoClicarCue={aoClicarSegmentoFaixaDavincerebrothers}
+              usarTemposDaFonte={modoFonte}
             />
           ) : null}
         </div>

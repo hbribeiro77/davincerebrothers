@@ -23,23 +23,46 @@ type PropsListaCartoesCuesSortableDavincerebrothers = {
   desabilitado?: boolean;
 };
 
+function formatarTimestampCueDavincerebrothers(segundos: number): string {
+  const s = Math.max(0, segundos);
+  const m = Math.floor(s / 60);
+  const resto = s - m * 60;
+  const inteiro = Math.floor(resto);
+  const ms = Math.round((resto - inteiro) * 1000);
+  return `${m}:${String(inteiro).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
+}
+
+function formatarDuracaoCurtaDavincerebrothers(segundos: number): string {
+  const arred = Math.max(0, Math.round(segundos));
+  if (arred < 60) {
+    return `${arred}s`;
+  }
+  const minutos = Math.floor(arred / 60);
+  const resto = arred % 60;
+  return resto === 0 ? `${minutos}min` : `${minutos}min ${resto}s`;
+}
+
 function CartaoCueSortableDavincerebrothers({
   cue,
   indice,
+  total,
   selecionado,
   aoSelecionar,
   aoAlterarTexto,
   aoExcluir,
   aoAbrirOrigem,
+  aoMover,
   desabilitado,
 }: {
   cue: CueProjetoUiDavincerebrothers;
   indice: number;
+  total: number;
   selecionado: boolean;
   aoSelecionar: () => void;
   aoAlterarTexto: (texto: string) => void;
   aoExcluir: () => void;
   aoAbrirOrigem: () => void;
+  aoMover: (para: number) => void;
   desabilitado: boolean;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
@@ -48,44 +71,142 @@ function CartaoCueSortableDavincerebrothers({
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.45 : 1,
-    border: selecionado ? "2px solid #1d4ed8" : "1px solid #ccc",
-    padding: "0.5rem",
-    marginBottom: "0.5rem",
-    listStyle: "none",
-    background: "#fff",
   };
+  const silencio = cue.audio === "silencio" || cue.semNarracao;
+  const duracaoTimeline = Math.max(0, cue.fimTimelineSegundos - cue.inicioTimelineSegundos);
+  const duracaoTela = Math.max(0, cue.fimVideoSegundos - cue.inicioVideoSegundos);
+  const mostrarTela = Math.abs(duracaoTela - duracaoTimeline) > 0.05;
+  const classes = [
+    "dv-cartao-cue",
+    selecionado ? "dv-cartao-cue--selecionado" : "",
+    silencio ? "dv-cartao-cue--silencio" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <li ref={setNodeRef} style={estilo} aria-current={selecionado ? "true" : undefined}>
-      <div style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start" }}>
+    <li
+      ref={setNodeRef}
+      style={estilo}
+      className={classes}
+      aria-current={selecionado ? "true" : undefined}
+      onClick={aoSelecionar}
+    >
+      <div className="dv-cartao-cue-cabecalho">
         <button
           type="button"
+          className="dv-btn-arrastar"
           ref={setActivatorNodeRef}
           {...attributes}
           {...listeners}
           aria-label={`Arrastar cue ${indice + 1}`}
+          title="Arrastar para reordenar"
           disabled={desabilitado}
+          onClick={(evento) => evento.stopPropagation()}
         >
-          ⋮⋮
+          <span aria-hidden="true">⋮⋮</span>
         </button>
-        <button type="button" onClick={aoSelecionar} style={{ flex: "0 0 auto" }}>
-          Cue {indice + 1}
+        <span className="dv-cartao-cue-numero" title={`Cue ${indice + 1} de ${total}`}>
+          #{indice + 1}
+        </span>
+        <button
+          type="button"
+          className="dv-cartao-cue-nudge"
+          disabled={desabilitado || indice === 0}
+          title="Mover cue para cima"
+          aria-label={`Mover cue ${indice + 1} para cima`}
+          onClick={(evento) => {
+            evento.stopPropagation();
+            aoMover(indice - 1);
+          }}
+        >
+          ↑
         </button>
+        <button
+          type="button"
+          className="dv-cartao-cue-nudge"
+          disabled={desabilitado || indice >= total - 1}
+          title="Mover cue para baixo"
+          aria-label={`Mover cue ${indice + 1} para baixo`}
+          onClick={(evento) => {
+            evento.stopPropagation();
+            aoMover(indice + 1);
+          }}
+        >
+          ↓
+        </button>
+        <button
+          type="button"
+          className="dv-cartao-cue-tempo"
+          title="Selecionar esta cue"
+          onClick={(evento) => {
+            evento.stopPropagation();
+            aoSelecionar();
+          }}
+        >
+          {formatarTimestampCueDavincerebrothers(cue.inicioTimelineSegundos)}
+          {" – "}
+          {formatarTimestampCueDavincerebrothers(cue.fimTimelineSegundos)}
+        </button>
+        <span className="dv-cartao-cue-duracao" title="Duração desta cue na timeline">
+          {formatarDuracaoCurtaDavincerebrothers(duracaoTimeline)}
+        </span>
+        {mostrarTela ? (
+          <span className="dv-cartao-cue-tela" title="Duração da janela na origem">
+            tela {formatarDuracaoCurtaDavincerebrothers(duracaoTela)}
+          </span>
+        ) : null}
+        <button
+          type="button"
+          className="dv-cartao-cue-mini"
+          title="Selecionar esta cue"
+          onClick={(evento) => {
+            evento.stopPropagation();
+            aoSelecionar();
+          }}
+        >
+          Ir
+        </button>
+        <button
+          type="button"
+          className="dv-cartao-cue-mini"
+          disabled={desabilitado}
+          title="Recortar trecho na origem desta cue"
+          onClick={(evento) => {
+            evento.stopPropagation();
+            aoAbrirOrigem();
+          }}
+        >
+          Origem
+        </button>
+      </div>
+      <div className="dv-cartao-cue-acoes-extras">
+        {silencio ? <span className="dv-cartao-cue-badge-silencio">Sem narração</span> : null}
+        <button
+          type="button"
+          className="dv-cartao-cue-excluir"
+          disabled={desabilitado}
+          title="Remove esta cue da lista"
+          onClick={(evento) => {
+            evento.stopPropagation();
+            aoExcluir();
+          }}
+        >
+          Excluir
+        </button>
+      </div>
+      <div className="dv-cartao-cue-textos">
+        <span className="dv-cartao-cue-rotulo">Legenda</span>
         <textarea
+          className="dv-cartao-cue-textarea"
           aria-label={`Legenda da cue ${indice + 1}`}
           value={cue.texto}
           onChange={(evento) => aoAlterarTexto(evento.target.value)}
           onFocus={aoSelecionar}
+          onClick={(evento) => evento.stopPropagation()}
           rows={3}
-          style={{ flex: 1 }}
           disabled={desabilitado}
         />
-        <button type="button" onClick={aoAbrirOrigem} disabled={desabilitado}>
-          Origem
-        </button>
-        <button type="button" onClick={aoExcluir} disabled={desabilitado}>
-          Excluir
-        </button>
       </div>
     </li>
   );
@@ -124,21 +245,25 @@ export function ComponenteListaCartoesCuesSortableDavincerebrothers({
   return (
     <DndContext sensors={sensores} collisionDetection={closestCenter} onDragEnd={aoTerminarArraste}>
       <SortableContext items={cues.map((cue) => cue.id)} strategy={verticalListSortingStrategy}>
-        <ol style={{ padding: 0, margin: 0 }}>
-          {cues.map((cue, indice) => (
-            <CartaoCueSortableDavincerebrothers
-              key={cue.id}
-              cue={cue}
-              indice={indice}
-              selecionado={indiceSelecionado === indice}
-              aoSelecionar={() => aoSelecionarIndice(indice)}
-              aoAlterarTexto={(texto) => aoAlterarTextoCue(indice, texto)}
-              aoExcluir={() => aoExcluirCue(indice)}
-              aoAbrirOrigem={() => aoAbrirOrigem(indice)}
-              desabilitado={desabilitado}
-            />
-          ))}
-        </ol>
+        <div className="dv-lista-cues-wrap">
+          <ol className="dv-lista-cues">
+            {cues.map((cue, indice) => (
+              <CartaoCueSortableDavincerebrothers
+                key={cue.id}
+                cue={cue}
+                indice={indice}
+                total={cues.length}
+                selecionado={indiceSelecionado === indice}
+                aoSelecionar={() => aoSelecionarIndice(indice)}
+                aoAlterarTexto={(texto) => aoAlterarTextoCue(indice, texto)}
+                aoExcluir={() => aoExcluirCue(indice)}
+                aoAbrirOrigem={() => aoAbrirOrigem(indice)}
+                aoMover={(para) => aoReordenarCues(indice, para)}
+                desabilitado={desabilitado}
+              />
+            ))}
+          </ol>
+        </div>
       </SortableContext>
     </DndContext>
   );

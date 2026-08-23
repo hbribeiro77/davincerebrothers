@@ -80,6 +80,24 @@
   min-width: 0;
 }
 
+.dv-video-player-controles-linha-acoes--com-extra {
+  flex-wrap: nowrap;
+  gap: 6px 10px;
+}
+
+.dv-video-player-controles-extra {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+@media (max-width: 900px) {
+  .dv-video-player-controles-linha-acoes--com-extra {
+    flex-wrap: wrap;
+  }
+}
+
 .dv-video-player-controles-grupo-direita {
   display: inline-flex;
   flex-wrap: wrap;

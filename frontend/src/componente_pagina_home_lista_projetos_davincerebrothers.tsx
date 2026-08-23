@@ -7,7 +7,19 @@ import {
   criarProjetoApiDavincerebrothers,
   listarProjetosApiDavincerebrothers,
 } from "./modulo_api_projetos_editor_video_davincerebrothers.ts";
+import {
+  formatarSegundosComoMmSsDavincerebrothers,
+  somarDuracaoTimelineCuesDavincerebrothers,
+} from "./modulo_util_duracao_timeline_cues_davincerebrothers.ts";
 import type { ProjetoComMetadadosUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
+
+function formatarDataProjetoDavincerebrothers(iso: string): string {
+  const data = new Date(iso);
+  if (Number.isNaN(data.getTime())) {
+    return iso;
+  }
+  return data.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
 
 export function ComponentePaginaHomeListaProjetosDavincerebrothers() {
   const navigate = useNavigate();
@@ -62,40 +74,98 @@ export function ComponentePaginaHomeListaProjetosDavincerebrothers() {
   }
 
   return (
-    <main>
-      <h1>Davincerebrothers</h1>
-      {!ffmpegDisponivel ? (
-        <p role="alert">ffmpeg/ffprobe não encontrados no PATH.</p>
-      ) : null}
-      {erro ? <p role="alert">{erro}</p> : null}
-      <form
-        onSubmit={(evento) => {
-          evento.preventDefault();
-          void aoCriarNovoProjetoDavincerebrothers();
-        }}
-      >
-        <input
-          aria-label="Título do novo projeto"
-          value={tituloNovo}
-          onChange={(evento) => setTituloNovo(evento.target.value)}
-        />
-        <button type="submit">Novo</button>
-      </form>
-      <ul>
-        {projetos.map((projeto) => (
-          <li key={projeto.id}>
-            <span>{projeto.titulo}</span>
-            {projeto.atualizadoEm ? <time dateTime={projeto.atualizadoEm}>{projeto.atualizadoEm}</time> : null}
-            <Link to={`/projetos/${projeto.id}`}>Abrir</Link>
-            <button
-              type="button"
-              onClick={() => void aoApagarProjetoDavincerebrothers(projeto.id)}
-            >
-              Apagar
-            </button>
-          </li>
-        ))}
-      </ul>
-    </main>
+    <>
+      <header className="dv-header-fixed">
+        <div className="dv-header-inner">
+          <div className="dv-header-bar">
+            <div className="dv-header-marca">
+              <h1>Davincerebrothers</h1>
+              <p className="dv-header-subtitulo">
+                Editor de vídeo por cues — recorte, legendas e MP4 local.
+              </p>
+            </div>
+          </div>
+        </div>
+      </header>
+      <main className="dv-page">
+        {!ffmpegDisponivel ? (
+          <p className="dv-alerta dv-alerta--aviso" role="alert">
+            ffmpeg/ffprobe não encontrados no PATH.
+          </p>
+        ) : null}
+        {erro ? (
+          <p className="dv-alerta" role="alert">
+            {erro}
+          </p>
+        ) : null}
+        <section className="dv-card">
+          <h2>Novo projeto</h2>
+          <form
+            onSubmit={(evento) => {
+              evento.preventDefault();
+              void aoCriarNovoProjetoDavincerebrothers();
+            }}
+          >
+            <label className="dv-label" htmlFor="titulo-novo-projeto-davincerebrothers">
+              Título
+            </label>
+            <div className="dv-row">
+              <input
+                id="titulo-novo-projeto-davincerebrothers"
+                className="dv-input"
+                aria-label="Título do novo projeto"
+                placeholder="Tutorial do portal"
+                value={tituloNovo}
+                onChange={(evento) => setTituloNovo(evento.target.value)}
+              />
+              <button className="dv-btn dv-btn-primario" type="submit">
+                Novo
+              </button>
+            </div>
+          </form>
+        </section>
+        <section className="dv-card">
+          <h2>Projetos</h2>
+          {projetos.length === 0 ? (
+            <p className="dv-muted">Nenhum projeto ainda. Crie um acima e importe um vídeo.</p>
+          ) : (
+            <ul className="dv-lista-projetos">
+              {projetos.map((projeto) => {
+                const duracao = somarDuracaoTimelineCuesDavincerebrothers(projeto.cues);
+                return (
+                  <li key={projeto.id} className="dv-item-projeto">
+                    <div className="dv-item-projeto-meta">
+                      <span className="dv-item-projeto-titulo">{projeto.titulo}</span>
+                      <span className="dv-muted">
+                        {projeto.atualizadoEm ? (
+                          <time dateTime={projeto.atualizadoEm}>
+                            {formatarDataProjetoDavincerebrothers(projeto.atualizadoEm)}
+                          </time>
+                        ) : null}
+                        {duracao > 0
+                          ? ` · ${formatarSegundosComoMmSsDavincerebrothers(duracao)}`
+                          : ""}
+                      </span>
+                    </div>
+                    <div className="dv-item-projeto-acoes">
+                      <Link className="dv-linkbtn" to={`/projetos/${projeto.id}`}>
+                        Abrir
+                      </Link>
+                      <button
+                        type="button"
+                        className="dv-btn dv-btn-perigo"
+                        onClick={() => void aoApagarProjetoDavincerebrothers(projeto.id)}
+                      >
+                        Apagar
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </main>
+    </>
   );
 }

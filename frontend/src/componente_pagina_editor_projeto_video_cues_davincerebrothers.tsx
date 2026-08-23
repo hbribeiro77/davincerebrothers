@@ -333,33 +333,45 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
     );
   }
 
-  function aoAplicarRecorteOrigemDavincerebrothers(inicioVideo: number, fimVideo: number) {
-    if (!projeto || indiceOrigem == null) {
+  function aoAplicarRecortesOrigemDavincerebrothers(
+    recortes: { indice: number; inicioVideo: number; fimVideo: number }[],
+  ) {
+    if (!projeto || recortes.length === 0) {
       return;
     }
-    aplicarCuesNoProjetoDavincerebrothers(
-      aplicarRecorteOrigemUmParaUmDavincerebrothers(
-        projeto.cues,
-        indiceOrigem,
-        inicioVideo,
-        fimVideo,
-      ),
-    );
+    let cues = projeto.cues;
+    for (const recorte of recortes) {
+      cues = aplicarRecorteOrigemUmParaUmDavincerebrothers(
+        cues,
+        recorte.indice,
+        recorte.inicioVideo,
+        recorte.fimVideo,
+      );
+    }
+    aplicarCuesNoProjetoDavincerebrothers(cues);
   }
 
   if (!id) {
     return (
-      <main>
-        <p role="alert">Projeto não informado.</p>
+      <main className="dv-page">
+        <p className="dv-alerta" role="alert">
+          Projeto não informado.
+        </p>
       </main>
     );
   }
 
   if (!projeto) {
     return (
-      <main>
-        {erro ? <p role="alert">{erro}</p> : <p>Carregando projeto…</p>}
-        <button type="button" onClick={() => navigate("/")}>
+      <main className="dv-page">
+        {erro ? (
+          <p className="dv-alerta" role="alert">
+            {erro}
+          </p>
+        ) : (
+          <p className="dv-muted">Carregando projeto…</p>
+        )}
+        <button type="button" className="dv-btn dv-btn-secundario" onClick={() => navigate("/")}>
           Voltar
         </button>
       </main>
@@ -367,105 +379,118 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
   }
 
   return (
-    <main style={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
-      <header style={{ display: "flex", gap: "0.75rem", alignItems: "center", padding: "0.75rem" }}>
-        <button type="button" onClick={aoVoltarDavincerebrothers}>
-          Voltar
-        </button>
-        <h1 style={{ margin: 0, fontSize: "1.25rem" }}>{projeto.titulo}</h1>
+    <div className="dv-editor-shell">
+      <header className="dv-header-fixed">
+        <div className="dv-header-inner">
+          <div className="dv-header-bar">
+            <div className="dv-header-marca">
+              <h1>{projeto.titulo}</h1>
+              <p className="dv-header-subtitulo">Editor de vídeo por cues</p>
+            </div>
+            <div className="dv-header-divisoria" aria-hidden="true" />
+            <div className="dv-header-toolbar">
+              <button type="button" className="dv-btn dv-btn-secundario" onClick={aoVoltarDavincerebrothers}>
+                Voltar
+              </button>
+            </div>
+          </div>
+        </div>
       </header>
-      {erro ? <p role="alert">{erro}</p> : null}
-      <section
-        style={{
-          display: "grid",
-          gridTemplateColumns: "minmax(0, 1.2fr) minmax(18rem, 1fr)",
-          gap: "1rem",
-          padding: "0 0.75rem",
-          flex: 1,
-        }}
-      >
-        <div>
-          <div className="dv-editor-player-cabecalho">
-            <p className="dv-editor-player-cabecalho-titulo">Vídeo</p>
-            <label className="dv-editor-toggle-legendas">
-              <input
-                type="checkbox"
-                checked={legendasLigadas}
-                onChange={(evento) => setLegendasLigadas(evento.target.checked)}
-              />
-              Legendas no vídeo
-            </label>
+      <main className="dv-page dv-page-editor">
+        {erro ? (
+          <p className="dv-alerta" role="alert">
+            {erro}
+          </p>
+        ) : null}
+        <section className="dv-editor-grid">
+          <div className="dv-card">
+            <div className="dv-editor-player-cabecalho">
+              <p className="dv-editor-player-cabecalho-titulo">Vídeo</p>
+              <label className="dv-editor-toggle-legendas">
+                <input
+                  type="checkbox"
+                  checked={legendasLigadas}
+                  onChange={(evento) => setLegendasLigadas(evento.target.checked)}
+                />
+                Legendas no vídeo
+              </label>
+            </div>
+            <ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers
+              urlVideoSrc={urlVideoSrc}
+              videoRef={videoRef}
+              cues={projeto.cues}
+              indiceCueAtiva={indiceCueAtiva}
+              aoClicarCue={setIndiceSelecionado}
+              legendasLigadas={legendasLigadas}
+            />
           </div>
-          <ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers
-            urlVideoSrc={urlVideoSrc}
-            videoRef={videoRef}
-            cues={projeto.cues}
-            indiceCueAtiva={indiceCueAtiva}
-            aoClicarCue={setIndiceSelecionado}
-            legendasLigadas={legendasLigadas}
-          />
-        </div>
-        <div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
-            <label>
-              Importar vídeos
-              <input
-                type="file"
-                multiple
-                accept=".mp4,.webm,.mkv,.mov,video/mp4,video/webm,video/quicktime"
-                disabled={gerando}
-                onChange={(evento) => {
-                  void aoImportarVideosDavincerebrothers(evento.target.files);
-                  evento.target.value = "";
-                }}
+          <div className="dv-card dv-editor-coluna-cues">
+            <div className="dv-editor-coluna-cues-topo">
+              <h2>Legendas ({projeto.cues.length})</h2>
+              <div className="dv-editor-coluna-cues-toolbar">
+                <label className="dv-btn dv-btn-secundario dv-btn-arquivo">
+                  Importar vídeos
+                  <input
+                    type="file"
+                    multiple
+                    accept=".mp4,.webm,.mkv,.mov,video/mp4,video/webm,video/quicktime"
+                    disabled={gerando}
+                    onChange={(evento) => {
+                      void aoImportarVideosDavincerebrothers(evento.target.files);
+                      evento.target.value = "";
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="dv-btn dv-btn-secundario"
+                  disabled={gerando || projeto.fontes.length === 0}
+                  onClick={aoAdicionarCueDavincerebrothers}
+                >
+                  Adicionar cue
+                </button>
+                <button
+                  type="button"
+                  className="dv-btn dv-btn-secundario"
+                  disabled={gerando || indiceSelecionado == null}
+                  onClick={aoPartirCueDavincerebrothers}
+                >
+                  Partir
+                </button>
+              </div>
+            </div>
+            {projeto.cues.length === 0 ? (
+              <p className="dv-editor-vazio-cues dv-muted">
+                Importe um vídeo para criar a primeira cue.
+              </p>
+            ) : (
+              <ComponenteListaCartoesCuesSortableDavincerebrothers
+                cues={projeto.cues}
+                indiceSelecionado={indiceSelecionado}
+                aoSelecionarIndice={setIndiceSelecionado}
+                aoAlterarTextoCue={aoAlterarTextoCueDavincerebrothers}
+                aoExcluirCue={aoExcluirCueDavincerebrothers}
+                aoReordenarCues={aoReordenarCuesDavincerebrothers}
+                aoAbrirOrigem={setIndiceOrigem}
+                desabilitado={gerando}
               />
-            </label>
-            <button
-              type="button"
-              disabled={gerando || projeto.fontes.length === 0}
-              onClick={aoAdicionarCueDavincerebrothers}
-            >
-              Adicionar cue
-            </button>
-            <button
-              type="button"
-              disabled={gerando || indiceSelecionado == null}
-              onClick={aoPartirCueDavincerebrothers}
-            >
-              Partir
-            </button>
+            )}
           </div>
-          <ComponenteListaCartoesCuesSortableDavincerebrothers
-            cues={projeto.cues}
-            indiceSelecionado={indiceSelecionado}
-            aoSelecionarIndice={setIndiceSelecionado}
-            aoAlterarTextoCue={aoAlterarTextoCueDavincerebrothers}
-            aoExcluirCue={aoExcluirCueDavincerebrothers}
-            aoReordenarCues={aoReordenarCuesDavincerebrothers}
-            aoAbrirOrigem={setIndiceOrigem}
-            desabilitado={gerando}
-          />
-        </div>
-      </section>
-      <footer
-        style={{
-          display: "flex",
-          gap: "0.75rem",
-          alignItems: "center",
-          padding: "0.75rem",
-          borderTop: "1px solid #ddd",
-        }}
-      >
+        </section>
+      </main>
+      <footer className="dv-editor-rodape">
         <button
           type="button"
+          className="dv-btn dv-btn-primario"
           disabled={gerando}
           onClick={() => void aoSalvarProjetoDavincerebrothers()}
         >
           Salvar projeto
         </button>
-        {sujo ? <span>não salvo</span> : null}
+        {sujo ? <span className="dv-badge-sujo">não salvo</span> : null}
         <button
           type="button"
+          className="dv-btn dv-btn-primario"
           disabled={gerando}
           onClick={() => void aoGerarVideoDavincerebrothers()}
         >
@@ -473,6 +498,7 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
         </button>
         <button
           type="button"
+          className="dv-btn dv-btn-perigo"
           disabled={!gerando}
           onClick={() => void aoCancelarGeracaoDavincerebrothers()}
         >
@@ -480,14 +506,16 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
         </button>
         <button
           type="button"
+          className="dv-btn dv-btn-secundario"
           disabled={gerando || !projeto.versaoAtualId}
           onClick={aoBaixarExportacoesDavincerebrothers}
         >
           Baixar
         </button>
-        <label>
+        <label className="dv-campo-versao">
           Versão
           <select
+            className="dv-select"
             aria-label="Versão do vídeo"
             disabled={gerando || versoes.versoes.length === 0}
             value={versoes.atualId ?? ""}
@@ -506,20 +534,19 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
             ))}
           </select>
         </label>
-        {gerando ? <span>gerando…</span> : null}
+        {gerando ? <span className="dv-badge-gerando">gerando…</span> : null}
       </footer>
-      {cueOrigem ? (
+      {cueOrigem && indiceOrigem != null ? (
         <ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers
           aberto
           urlVideoSrc={urlVideoOrigem}
-          titulo={`Origem — cue #${(indiceOrigem ?? 0) + 1}`}
-          inicioVideoSegundos={cueOrigem.inicioVideoSegundos}
-          fimVideoSegundos={cueOrigem.fimVideoSegundos}
+          cues={projeto.cues}
+          indiceCueInicial={indiceOrigem}
           duracaoFonteSegundos={duracaoFonteOrigem}
           onFechar={() => setIndiceOrigem(null)}
-          onAplicar={aoAplicarRecorteOrigemDavincerebrothers}
+          onAplicar={aoAplicarRecortesOrigemDavincerebrothers}
         />
       ) : null}
-    </main>
+    </div>
   );
 }

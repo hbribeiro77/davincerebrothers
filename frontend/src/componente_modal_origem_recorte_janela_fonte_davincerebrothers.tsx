@@ -1,24 +1,34 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { formatarSegundosComoMmSsDavincerebrothers } from "./modulo_util_duracao_timeline_cues_davincerebrothers.ts";
+import { ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers } from "./componente_player_video_controles_e_faixa_cues_davincerebrothers.tsx";
 import { clampJanelaVideoCueDentroDaDuracaoFonteDavincerebrothers } from "./modulo_util_empacotar_partir_e_clamp_cues_timeline_davincerebrothers.ts";
+import type { CueProjetoUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
 
 import "./estilos_css_modal_origem_recorte_janela_fonte_davincerebrothers.css";
+
+export type RecorteOrigemCueDavincerebrothers = {
+  indice: number;
+  inicioVideo: number;
+  fimVideo: number;
+};
 
 export type PropsComponenteModalOrigemRecorteJanelaFonteDavincerebrothers = {
   aberto: boolean;
   urlVideoSrc: string;
-  titulo?: string;
-  inicioVideoSegundos: number;
-  fimVideoSegundos: number;
+  cues: CueProjetoUiDavincerebrothers[];
+  indiceCueInicial: number;
   duracaoFonteSegundos: number;
   onFechar: () => void;
-  onAplicar: (inicioVideo: number, fimVideo: number) => void;
+  onAplicar: (recortes: RecorteOrigemCueDavincerebrothers[]) => void;
 };
 
 const FOLGA_MIN_JANELA_ORIGEM = 0.05;
-const MARGEM_FIM_TRECHO_SEGUNDOS = 0.05;
+
+type JanelaRascunhoOrigemDavincerebrothers = {
+  inicioVideoSegundos: number;
+  fimVideoSegundos: number;
+};
 
 function formatarTempoOrigemDavincerebrothers(segundos: number): string {
   const s = Math.max(0, Number(segundos) || 0);
@@ -27,11 +37,30 @@ function formatarTempoOrigemDavincerebrothers(segundos: number): string {
   return `${m}:${resto.toFixed(2).padStart(5, "0")}`;
 }
 
+function formatarDuracaoCurtaOrigemDavincerebrothers(segundos: number): string {
+  const arred = Math.max(0, Math.round(segundos));
+  if (arred < 60) {
+    return `${arred}s`;
+  }
+  const minutos = Math.floor(arred / 60);
+  const resto = arred % 60;
+  return resto === 0 ? `${minutos}min` : `${minutos}min ${resto}s`;
+}
+
+function clonarJanelasDasCuesDavincerebrothers(
+  cues: CueProjetoUiDavincerebrothers[],
+): JanelaRascunhoOrigemDavincerebrothers[] {
+  return cues.map((cue) => ({
+    inicioVideoSegundos: cue.inicioVideoSegundos,
+    fimVideoSegundos: cue.fimVideoSegundos,
+  }));
+}
+
 function clampJanelaRascunhoOrigemDavincerebrothers(
   inicio: number,
   fim: number,
   duracaoFonte: number,
-): { inicioVideoSegundos: number; fimVideoSegundos: number } {
+): JanelaRascunhoOrigemDavincerebrothers {
   const r = clampJanelaVideoCueDentroDaDuracaoFonteDavincerebrothers(
     inicio,
     fim,
@@ -50,7 +79,7 @@ function marcarExtremoJanelaOrigemDavincerebrothers(
   fimAtual: number,
   duracaoFonte: number,
   duracaoLivre: boolean,
-): { inicioVideoSegundos: number; fimVideoSegundos: number } {
+): JanelaRascunhoOrigemDavincerebrothers {
   const t = Math.max(0, tempoSegundos);
   const duracao = Math.max(FOLGA_MIN_JANELA_ORIGEM, fimAtual - inicioAtual);
   let inicio = inicioAtual;
@@ -83,41 +112,64 @@ function marcarExtremoJanelaOrigemDavincerebrothers(
 export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
   aberto,
   urlVideoSrc,
-  titulo,
-  inicioVideoSegundos,
-  fimVideoSegundos,
+  cues,
+  indiceCueInicial,
   duracaoFonteSegundos,
   onFechar,
   onAplicar,
 }: PropsComponenteModalOrigemRecorteJanelaFonteDavincerebrothers) {
   const tituloId = useId();
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const limitarReproducaoAoTrechoRef = useRef(false);
-  const [inicioRascunho, setInicioRascunho] = useState(inicioVideoSegundos);
-  const [fimRascunho, setFimRascunho] = useState(fimVideoSegundos);
+  const [indiceAtivo, setIndiceAtivo] = useState(indiceCueInicial);
+  const [janelasRascunho, setJanelasRascunho] = useState(() =>
+    clonarJanelasDasCuesDavincerebrothers(cues),
+  );
+  const [maximizado, setMaximizado] = useState(false);
   const [marcarExtremos, setMarcarExtremos] = useState(true);
   const [audioOrigemAtivo, setAudioOrigemAtivo] = useState(true);
   const [duracaoFonteLocal, setDuracaoFonteLocal] = useState(duracaoFonteSegundos);
-  const [tempoAtual, setTempoAtual] = useState(0);
   const [pausado, setPausado] = useState(true);
   const [erroRecorte, setErroRecorte] = useState<string | null>(null);
-  const rascunhoRef = useRef({ inicio: inicioVideoSegundos, fim: fimVideoSegundos });
-  rascunhoRef.current = { inicio: inicioRascunho, fim: fimRascunho };
+  const janelasRascunhoRef = useRef(janelasRascunho);
+  janelasRascunhoRef.current = janelasRascunho;
+  const indiceAtivoRef = useRef(indiceAtivo);
+  indiceAtivoRef.current = indiceAtivo;
 
-  const rascunhoSujo =
-    Math.abs(inicioRascunho - inicioVideoSegundos) > 1e-6 ||
-    Math.abs(fimRascunho - fimVideoSegundos) > 1e-6;
+  const idFonteEscopo = cues[indiceCueInicial]?.idFonteVideo || "";
+  const indicesMesmaOrigem = useMemo(
+    () =>
+      cues
+        .map((_, indice) => indice)
+        .filter((indice) => !idFonteEscopo || cues[indice].idFonteVideo === idFonteEscopo),
+    [cues, idFonteEscopo],
+  );
+
+  const janelaAtiva = janelasRascunho[indiceAtivo];
+  const inicioRascunho = janelaAtiva?.inicioVideoSegundos ?? 0;
+  const fimRascunho = janelaAtiva?.fimVideoSegundos ?? FOLGA_MIN_JANELA_ORIGEM;
+
+  const rascunhoSujo = janelasRascunho.some((janela, indice) => {
+    const original = cues[indice];
+    if (!original) {
+      return false;
+    }
+    return (
+      Math.abs(janela.inicioVideoSegundos - original.inicioVideoSegundos) > 1e-6 ||
+      Math.abs(janela.fimVideoSegundos - original.fimVideoSegundos) > 1e-6
+    );
+  });
 
   useEffect(() => {
     if (!aberto) {
       return;
     }
-    setInicioRascunho(inicioVideoSegundos);
-    setFimRascunho(fimVideoSegundos);
+    setIndiceAtivo(indiceCueInicial);
+    setJanelasRascunho(clonarJanelasDasCuesDavincerebrothers(cues));
     setMarcarExtremos(true);
     setErroRecorte(null);
     setDuracaoFonteLocal(duracaoFonteSegundos);
-  }, [aberto, inicioVideoSegundos, fimVideoSegundos, duracaoFonteSegundos]);
+    setMaximizado(false);
+  }, [aberto, cues, duracaoFonteSegundos, indiceCueInicial]);
 
   useEffect(() => {
     if (!aberto) {
@@ -130,15 +182,12 @@ export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
     video.muted = !audioOrigemAtivo;
   }, [aberto, audioOrigemAtivo]);
 
-  useEffect(() => {
-    if (!aberto) {
-      return;
-    }
+  const seekParaInicioDaAtiva = useCallback((inicio: number) => {
     const video = videoRef.current;
     if (!video) {
       return;
     }
-    const ini = Math.max(0, inicioRascunho);
+    const ini = Math.max(0, inicio);
     const aplicarSeek = () => {
       try {
         video.currentTime = ini;
@@ -146,7 +195,6 @@ export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
         /* seek prematuro */
       }
       video.pause();
-      setTempoAtual(ini);
       setPausado(true);
     };
     if (video.readyState >= 1) {
@@ -158,8 +206,14 @@ export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
       aplicarSeek();
     };
     video.addEventListener("loadedmetadata", aoMeta);
-    return () => video.removeEventListener("loadedmetadata", aoMeta);
-  }, [aberto, urlVideoSrc, inicioVideoSegundos]);
+  }, []);
+
+  useEffect(() => {
+    if (!aberto) {
+      return;
+    }
+    seekParaInicioDaAtiva(inicioRascunho);
+  }, [aberto, urlVideoSrc, indiceCueInicial, seekParaInicioDaAtiva]);
 
   const aplicarDuracaoFonteDoVideo = useCallback(() => {
     const video = videoRef.current;
@@ -168,13 +222,22 @@ export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
       return;
     }
     setDuracaoFonteLocal(dur);
-    const r = clampJanelaRascunhoOrigemDavincerebrothers(
-      rascunhoRef.current.inicio,
-      rascunhoRef.current.fim,
-      dur,
+    setJanelasRascunho((atual) =>
+      atual.map((janela) =>
+        clampJanelaRascunhoOrigemDavincerebrothers(
+          janela.inicioVideoSegundos,
+          janela.fimVideoSegundos,
+          dur,
+        ),
+      ),
     );
-    setInicioRascunho(r.inicioVideoSegundos);
-    setFimRascunho(r.fimVideoSegundos);
+  }, []);
+
+  const atualizarJanelaAtiva = useCallback((proxima: JanelaRascunhoOrigemDavincerebrothers) => {
+    const indice = indiceAtivoRef.current;
+    setJanelasRascunho((atual) =>
+      atual.map((janela, i) => (i === indice ? proxima : janela)),
+    );
   }, []);
 
   const marcarPontoRecorte = useCallback(
@@ -184,42 +247,96 @@ export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
         setErroRecorte("O vídeo da origem ainda não está pronto.");
         return;
       }
+      const atual = janelasRascunhoRef.current[indiceAtivoRef.current];
+      if (!atual) {
+        return;
+      }
       const marcado = marcarExtremoJanelaOrigemDavincerebrothers(
         campo,
         video.currentTime || 0,
-        inicioRascunho,
-        fimRascunho,
+        atual.inicioVideoSegundos,
+        atual.fimVideoSegundos,
         duracaoFonteLocal,
         marcarExtremos,
       );
-      setInicioRascunho(marcado.inicioVideoSegundos);
-      setFimRascunho(marcado.fimVideoSegundos);
+      atualizarJanelaAtiva(marcado);
       setErroRecorte(null);
     },
-    [duracaoFonteLocal, fimRascunho, inicioRascunho, marcarExtremos],
+    [atualizarJanelaAtiva, duracaoFonteLocal, marcarExtremos],
+  );
+
+  const selecionarCue = useCallback(
+    (indice: number) => {
+      const janela = janelasRascunhoRef.current[indice];
+      if (!janela) {
+        return;
+      }
+      setIndiceAtivo(indice);
+      seekParaInicioDaAtiva(janela.inicioVideoSegundos);
+    },
+    [seekParaInicioDaAtiva],
+  );
+
+  const tocarTrechoDaCue = useCallback(
+    (indice: number) => {
+      const video = videoRef.current;
+      const janela = janelasRascunhoRef.current[indice];
+      if (!video || !janela) {
+        return;
+      }
+      if (indiceAtivoRef.current === indice && !video.paused) {
+        video.pause();
+        return;
+      }
+      setIndiceAtivo(indice);
+      try {
+        video.currentTime = janela.inicioVideoSegundos;
+      } catch {
+        /* ignore */
+      }
+      void video.play().catch(() => undefined);
+    },
+    [],
   );
 
   const descartarRascunho = useCallback(() => {
-    setInicioRascunho(inicioVideoSegundos);
-    setFimRascunho(fimVideoSegundos);
+    setJanelasRascunho(clonarJanelasDasCuesDavincerebrothers(cues));
     setErroRecorte(null);
-  }, [fimVideoSegundos, inicioVideoSegundos]);
+  }, [cues]);
 
   const aplicarEFechar = useCallback(() => {
-    const r = clampJanelaRascunhoOrigemDavincerebrothers(
-      inicioRascunho,
-      fimRascunho,
-      duracaoFonteLocal,
-    );
-    onAplicar(r.inicioVideoSegundos, r.fimVideoSegundos);
+    const recortes = janelasRascunho
+      .map((janela, indice) => {
+        const original = cues[indice];
+        if (!original) {
+          return null;
+        }
+        const suja =
+          Math.abs(janela.inicioVideoSegundos - original.inicioVideoSegundos) > 1e-6 ||
+          Math.abs(janela.fimVideoSegundos - original.fimVideoSegundos) > 1e-6;
+        if (!suja) {
+          return null;
+        }
+        const r = clampJanelaRascunhoOrigemDavincerebrothers(
+          janela.inicioVideoSegundos,
+          janela.fimVideoSegundos,
+          duracaoFonteLocal,
+        );
+        return {
+          indice,
+          inicioVideo: r.inicioVideoSegundos,
+          fimVideo: r.fimVideoSegundos,
+        };
+      })
+      .filter((item): item is RecorteOrigemCueDavincerebrothers => item != null);
+    if (recortes.length > 0) {
+      onAplicar(recortes);
+    }
     onFechar();
-  }, [duracaoFonteLocal, fimRascunho, inicioRascunho, onAplicar, onFechar]);
+  }, [cues, duracaoFonteLocal, janelasRascunho, onAplicar, onFechar]);
 
   const tentarFechar = useCallback(() => {
-    if (
-      rascunhoSujo &&
-      !window.confirm("Há recortes não aplicados. Fechar e descartar?")
-    ) {
+    if (rascunhoSujo && !window.confirm("Há recortes não aplicados. Fechar e descartar?")) {
       return;
     }
     onFechar();
@@ -233,200 +350,256 @@ export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
       if (evento.key === "Escape") {
         evento.preventDefault();
         evento.stopPropagation();
+        if (maximizado) {
+          setMaximizado(false);
+          return;
+        }
         tentarFechar();
       }
     };
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
-  }, [aberto, tentarFechar]);
+  }, [aberto, maximizado, tentarFechar]);
 
   if (!aberto) {
     return null;
   }
 
   const duracaoRascunho = Math.max(0, fimRascunho - inicioRascunho);
-  const duracaoBarra = Math.max(duracaoFonteLocal, fimRascunho, 0.05);
+  const cuesComJanelasRascunho = cues.map((cue, indice) => {
+    const janela = janelasRascunho[indice];
+    if (!janela) {
+      return cue;
+    }
+    return {
+      ...cue,
+      inicioVideoSegundos: janela.inicioVideoSegundos,
+      fimVideoSegundos: janela.fimVideoSegundos,
+    };
+  });
+
+  const conteudoRecorteNaLinhaAcoes = (
+    <div className="dv-modal-origem-recorte-barra">
+      <span className="dv-modal-origem-recorte-divisor" aria-hidden="true" />
+      <div className="dv-modal-origem-recorte-grupo-janela">
+        <p className="dv-modal-origem-recorte-tempos">
+          {formatarTempoOrigemDavincerebrothers(inicioRascunho)}
+          {" – "}
+          {formatarTempoOrigemDavincerebrothers(fimRascunho)}
+          {" · "}
+          {formatarTempoOrigemDavincerebrothers(duracaoRascunho)}
+          {rascunhoSujo ? " · rascunho" : ""}
+        </p>
+        <button
+          type="button"
+          className="dv-modal-origem-recorte-btn"
+          title="Início = tempo atual"
+          onClick={() => marcarPontoRecorte("inicio")}
+        >
+          Início
+        </button>
+        <button
+          type="button"
+          className="dv-modal-origem-recorte-btn"
+          title="Fim = tempo atual"
+          onClick={() => marcarPontoRecorte("fim")}
+        >
+          Fim
+        </button>
+        <label className="dv-modal-origem-recorte-check">
+          <input
+            type="checkbox"
+            checked={marcarExtremos}
+            onChange={(evento) => setMarcarExtremos(evento.target.checked)}
+          />
+          <span>Marcar extremos</span>
+        </label>
+        <details className="dv-modal-origem-recorte-ajuda-details">
+          <summary
+            className="dv-modal-origem-recorte-ajuda-resumo"
+            aria-label="Como marcar o recorte"
+            title="Como marcar o recorte"
+          >
+            ?
+          </summary>
+          <p className="dv-modal-origem-recorte-ajuda-popover">
+            {marcarExtremos
+              ? "Marque início e fim no tempo atual — a duração da janela muda (1:1 com a timeline)."
+              : "Duração fixa: o outro extremo acompanha para manter o tamanho da janela."}
+          </p>
+        </details>
+      </div>
+      <label className="dv-modal-origem-recorte-check dv-modal-origem-recorte-check--direita">
+        <span className="dv-modal-origem-recorte-divisor" aria-hidden="true" />
+        <input
+          type="checkbox"
+          checked={audioOrigemAtivo}
+          onChange={(evento) => setAudioOrigemAtivo(evento.target.checked)}
+        />
+        <span>Áudio da origem</span>
+      </label>
+    </div>
+  );
 
   return createPortal(
-    <div className="dv-modal-origem-recorte-root" role="presentation">
-      <button
-        type="button"
-        className="dv-modal-origem-recorte-backdrop"
-        aria-label="Fechar"
-        onClick={tentarFechar}
-      />
+    <div
+      className={
+        "dv-modal-origem-recorte-root" +
+        (maximizado ? " dv-modal-origem-recorte-root--maximizado" : "")
+      }
+      role="presentation"
+    >
+      {!maximizado ? (
+        <button
+          type="button"
+          className="dv-modal-origem-recorte-backdrop"
+          aria-label="Fechar"
+          onClick={tentarFechar}
+        />
+      ) : null}
       <div
-        className="dv-modal-origem-recorte-painel"
+        className={
+          "dv-modal-origem-recorte-painel" +
+          (maximizado ? " dv-modal-origem-recorte-painel--maximizado" : "")
+        }
         role="dialog"
         aria-modal="true"
         aria-labelledby={tituloId}
       >
         <header className="dv-modal-origem-recorte-cabecalho">
           <h2 id={tituloId} className="dv-modal-origem-recorte-titulo">
-            {titulo?.trim() || "Trecho na origem"}
+            {`Origem — cue #${indiceAtivo + 1}`}
           </h2>
-          <button
-            type="button"
-            className="dv-modal-origem-recorte-btn-icone"
-            aria-label="Fechar"
-            title="Fechar"
-            onClick={tentarFechar}
-          >
-            ×
-          </button>
+          <div className="dv-modal-origem-recorte-cabecalho-acoes">
+            <button
+              type="button"
+              className="dv-modal-origem-recorte-btn-icone"
+              aria-label={maximizado ? "Restaurar tamanho da janela" : "Maximizar janela"}
+              title={maximizado ? "Restaurar" : "Maximizar"}
+              onClick={() => setMaximizado((atual) => !atual)}
+            >
+              {maximizado ? "▢" : "□"}
+            </button>
+            <button
+              type="button"
+              className="dv-modal-origem-recorte-btn-icone"
+              aria-label="Fechar"
+              title="Fechar"
+              onClick={tentarFechar}
+            >
+              ×
+            </button>
+          </div>
         </header>
 
         <div className="dv-modal-origem-recorte-corpo">
-          <div className="dv-modal-origem-recorte-player-wrap">
-            {urlVideoSrc ? (
-              <video
-                ref={videoRef}
-                className="dv-modal-origem-recorte-video"
-                src={urlVideoSrc}
-                preload="metadata"
-                onLoadedMetadata={aplicarDuracaoFonteDoVideo}
-                onTimeUpdate={(evento) => {
-                  const video = evento.currentTarget;
-                  const t = video.currentTime || 0;
-                  setTempoAtual(t);
-                  if (
-                    limitarReproducaoAoTrechoRef.current &&
-                    t >= fimRascunho - MARGEM_FIM_TRECHO_SEGUNDOS
-                  ) {
-                    limitarReproducaoAoTrechoRef.current = false;
-                    video.pause();
-                    video.currentTime = Math.max(
-                      inicioRascunho,
-                      fimRascunho - MARGEM_FIM_TRECHO_SEGUNDOS,
-                    );
-                    setPausado(true);
-                  }
-                }}
-                onPlay={() => {
-                  limitarReproducaoAoTrechoRef.current = true;
+          <div className="dv-modal-origem-recorte-col-player">
+            <div className="dv-modal-origem-recorte-player-wrap">
+              <ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers
+                urlVideoSrc={urlVideoSrc}
+                videoRef={videoRef}
+                cues={cuesComJanelasRascunho}
+                indiceCueAtiva={indiceAtivo}
+                aoClicarCue={setIndiceAtivo}
+                legendasLigadas={false}
+                modoReproducao="fonte"
+                duracaoFonteSegundos={duracaoFonteLocal}
+                classNameEnvoltorio="dv-modal-origem-recorte-player-envoltorio"
+                classNameVideo="dv-modal-origem-recorte-video"
+                conteudoExtraNaLinhaAcoes={conteudoRecorteNaLinhaAcoes}
+                aoLoadedMetadata={aplicarDuracaoFonteDoVideo}
+                limitarAoTrechoDaCueAtiva
+                aoPlay={() => {
                   setPausado(false);
                 }}
-                onPause={() => setPausado(true)}
+                aoPause={() => setPausado(true)}
               />
-            ) : (
-              <p className="dv-modal-origem-recorte-placeholder">
-                Sem vídeo de origem nesta cue.
+            </div>
+            {erroRecorte ? (
+              <p className="dv-modal-origem-recorte-erro" role="alert">
+                {erroRecorte}
               </p>
-            )}
+            ) : null}
           </div>
 
-          <div className="dv-modal-origem-recorte-controles">
-            <button
-              type="button"
-              onClick={() => {
-                const video = videoRef.current;
-                if (!video) {
-                  return;
+          <aside className="dv-modal-origem-recorte-col-trechos" aria-label="Trechos nesta origem">
+            <p className="dv-modal-origem-recorte-col-trechos-titulo">
+              Nesta origem ({indicesMesmaOrigem.length}
+              {cues.length !== indicesMesmaOrigem.length ? ` de ${cues.length}` : ""})
+            </p>
+            <ul className="dv-modal-origem-recorte-trechos-lista">
+              {indicesMesmaOrigem.map((indice) => {
+                const janela = janelasRascunho[indice];
+                const cue = cues[indice];
+                if (!janela || !cue) {
+                  return null;
                 }
-                if (video.paused) {
-                  if (
-                    video.currentTime < inicioRascunho ||
-                    video.currentTime >= fimRascunho - MARGEM_FIM_TRECHO_SEGUNDOS
-                  ) {
-                    try {
-                      video.currentTime = inicioRascunho;
-                    } catch {
-                      /* ignore */
+                const ativa = indice === indiceAtivo;
+                const tocando = ativa && !pausado;
+                const ini = Math.max(0, janela.inicioVideoSegundos);
+                const fim = Math.max(ini + FOLGA_MIN_JANELA_ORIGEM, janela.fimVideoSegundos);
+                const original = cues[indice];
+                const cardSujo =
+                  Math.abs(janela.inicioVideoSegundos - original.inicioVideoSegundos) > 1e-6 ||
+                  Math.abs(janela.fimVideoSegundos - original.fimVideoSegundos) > 1e-6;
+                return (
+                  <li
+                    key={cue.id}
+                    className={
+                      "dv-modal-origem-recorte-trecho-card" +
+                      (ativa ? " dv-modal-origem-recorte-trecho-card--ativo" : "")
                     }
-                  }
-                  limitarReproducaoAoTrechoRef.current = true;
-                  void video.play().catch(() => undefined);
-                } else {
-                  video.pause();
-                }
-              }}
-            >
-              {pausado ? "Play" : "Pausar"}
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={duracaoBarra}
-              step={0.01}
-              value={Math.min(tempoAtual, duracaoBarra)}
-              aria-label="Tempo na origem"
-              onChange={(evento) => {
-                const video = videoRef.current;
-                const t = Number(evento.target.value);
-                if (video) {
-                  try {
-                    video.currentTime = t;
-                  } catch {
-                    /* ignore */
-                  }
-                }
-                setTempoAtual(t);
-              }}
-            />
-            <span className="dv-modal-origem-recorte-tempo">
-              {formatarTempoOrigemDavincerebrothers(tempoAtual)}
-              {" / "}
-              {formatarSegundosComoMmSsDavincerebrothers(duracaoBarra)}
-            </span>
-          </div>
-
-          <div className="dv-modal-origem-recorte-barra">
-            <p className="dv-modal-origem-recorte-tempos">
-              {formatarTempoOrigemDavincerebrothers(inicioRascunho)}
-              {" – "}
-              {formatarTempoOrigemDavincerebrothers(fimRascunho)}
-              {" · "}
-              {formatarTempoOrigemDavincerebrothers(duracaoRascunho)}
-              {rascunhoSujo ? " · rascunho" : ""}
-            </p>
-            <button
-              type="button"
-              className="dv-modal-origem-recorte-btn"
-              title="Início = tempo atual"
-              onClick={() => marcarPontoRecorte("inicio")}
-            >
-              Início
-            </button>
-            <button
-              type="button"
-              className="dv-modal-origem-recorte-btn"
-              title="Fim = tempo atual"
-              onClick={() => marcarPontoRecorte("fim")}
-            >
-              Fim
-            </button>
-            <label className="dv-modal-origem-recorte-check">
-              <input
-                type="checkbox"
-                checked={marcarExtremos}
-                onChange={(evento) => setMarcarExtremos(evento.target.checked)}
-              />
-              <span>Marcar extremos</span>
-            </label>
-            <label className="dv-modal-origem-recorte-check">
-              <input
-                type="checkbox"
-                checked={audioOrigemAtivo}
-                onChange={(evento) => setAudioOrigemAtivo(evento.target.checked)}
-              />
-              <span>Áudio da origem</span>
-            </label>
-          </div>
-          {erroRecorte ? (
-            <p className="dv-modal-origem-recorte-erro" role="alert">
-              {erroRecorte}
-            </p>
-          ) : (
-            <p className="dv-modal-origem-recorte-ajuda">
-              {marcarExtremos
-                ? "Marque início e fim no tempo atual — a duração da janela muda (1:1 com a timeline)."
-                : "Duração fixa: o outro extremo acompanha para manter o tamanho da janela."}
-            </p>
-          )}
+                    aria-current={ativa ? "true" : undefined}
+                    onClick={() => selecionarCue(indice)}
+                  >
+                    <div className="dv-modal-origem-recorte-trecho-topo">
+                      <span className="dv-modal-origem-recorte-trecho-numero">
+                        #{indice + 1}
+                        {cardSujo ? " ·" : ""}
+                      </span>
+                      <span className="dv-modal-origem-recorte-trecho-duracao">
+                        {formatarDuracaoCurtaOrigemDavincerebrothers(fim - ini)}
+                      </span>
+                    </div>
+                    <p className="dv-modal-origem-recorte-trecho-tempos">
+                      {formatarTempoOrigemDavincerebrothers(ini)}
+                      {" – "}
+                      {formatarTempoOrigemDavincerebrothers(fim)}
+                    </p>
+                    {cue.texto.trim() || cue.semNarracao ? (
+                      <p className="dv-modal-origem-recorte-trecho-texto">
+                        {cue.audio === "silencio" || cue.semNarracao
+                          ? "Sem narração"
+                          : cue.texto.trim()}
+                      </p>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={
+                        "dv-modal-origem-recorte-trecho-play" +
+                        (tocando ? " dv-modal-origem-recorte-trecho-play--tocando" : "")
+                      }
+                      onClick={(evento) => {
+                        evento.stopPropagation();
+                        tocarTrechoDaCue(indice);
+                      }}
+                    >
+                      {tocando ? "Pausar" : "Play"}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </aside>
         </div>
 
         <footer className="dv-modal-origem-recorte-rodape">
-          <button type="button" disabled={!rascunhoSujo} onClick={descartarRascunho}>
+          <button
+            type="button"
+            className="dv-modal-origem-recorte-btn-secundario"
+            disabled={!rascunhoSujo}
+            onClick={descartarRascunho}
+          >
             Descartar
           </button>
           <button
@@ -436,7 +609,11 @@ export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
           >
             Usar no editor
           </button>
-          <button type="button" onClick={tentarFechar}>
+          <button
+            type="button"
+            className="dv-modal-origem-recorte-btn-secundario"
+            onClick={tentarFechar}
+          >
             Fechar
           </button>
         </footer>
