@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
+import { ComponenteBotaoSairSessaoDavincerebrothers } from "./componente_botao_sair_sessao_davincerebrothers.tsx";
 import { ComponenteListaCartoesCuesSortableDavincerebrothers } from "./componente_lista_cartoes_cues_sortable_davincerebrothers.tsx";
 import { ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers } from "./componente_modal_origem_recorte_janela_fonte_davincerebrothers.tsx";
 import { ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers } from "./componente_player_video_controles_e_faixa_cues_davincerebrothers.tsx";
@@ -392,6 +393,7 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
               <button type="button" className="dv-btn dv-btn-secundario" onClick={aoVoltarDavincerebrothers}>
                 Voltar
               </button>
+              <ComponenteBotaoSairSessaoDavincerebrothers />
             </div>
           </div>
         </div>

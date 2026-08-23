@@ -232,6 +232,7 @@ export async function importarFonteApiDavincerebrothers(
 export type SaudeApiDavincerebrothers = {
   ok: boolean;
   ffmpeg: boolean;
+  senhaExigida: boolean;
 };
 
 export async function consultarSaudeApiDavincerebrothers(): Promise<SaudeApiDavincerebrothers> {
@@ -239,7 +240,27 @@ export async function consultarSaudeApiDavincerebrothers(): Promise<SaudeApiDavi
   return {
     ok: Boolean(corpo.ok),
     ffmpeg: Boolean(corpo.ffmpeg),
+    senhaExigida: Boolean(corpo.senha_exigida),
   };
+}
+
+async function fetchSemCorpoDavincerebrothers(entrada: string, init?: RequestInit): Promise<void> {
+  const resposta = await fetch(entrada, init);
+  if (!resposta.ok) {
+    throw new Error(await mensagemErroHttpDavincerebrothers(resposta, entrada));
+  }
+}
+
+export async function entrarSessaoApiDavincerebrothers(senha: string): Promise<void> {
+  await fetchSemCorpoDavincerebrothers("/api/sessao", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ senha }),
+  });
+}
+
+export async function sairSessaoApiDavincerebrothers(): Promise<void> {
+  await fetchSemCorpoDavincerebrothers("/api/sessao", { method: "DELETE" });
 }
 
 function corpoProjetoParaGerarDavincerebrothers(

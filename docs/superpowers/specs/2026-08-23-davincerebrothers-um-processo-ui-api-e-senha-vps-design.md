@@ -1,7 +1,7 @@
 # Design: um processo (UI + API) e senha para VPS
 
 Data: 2026-08-23  
-Status: aprovado em conversa; aguardando review deste arquivo
+Status: aprovado
 
 ## Problema
 

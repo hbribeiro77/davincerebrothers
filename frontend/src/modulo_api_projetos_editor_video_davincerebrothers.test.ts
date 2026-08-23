@@ -5,6 +5,8 @@ import {
   apagarProjetoApiDavincerebrothers,
   cancelarGeracaoVideoApiDavincerebrothers,
   consultarSaudeApiDavincerebrothers,
+  entrarSessaoApiDavincerebrothers,
+  sairSessaoApiDavincerebrothers,
   criarProjetoApiDavincerebrothers,
   gerarVideoApiDavincerebrothers,
   importarFonteApiDavincerebrothers,
@@ -325,6 +327,44 @@ describe("consultarSaudeApiDavincerebrothers", () => {
 
     expect(saude.ok).toBe(true);
     expect(saude.ffmpeg).toBe(false);
+    expect(saude.senhaExigida).toBe(false);
+  });
+
+  it("mapeia senha_exigida de GET /api/saude", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        respostaJsonDavincerebrothers({ ok: true, ffmpeg: true, senha_exigida: true }),
+      ),
+    );
+
+    const saude = await consultarSaudeApiDavincerebrothers();
+
+    expect(saude.senhaExigida).toBe(true);
+  });
+});
+
+describe("sessao de senha da API", () => {
+  it("envia POST /api/sessao com a senha", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await entrarSessaoApiDavincerebrothers("segredo-vps");
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/sessao", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ senha: "segredo-vps" }),
+    });
+  });
+
+  it("envia DELETE /api/sessao", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204 });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await sairSessaoApiDavincerebrothers();
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/sessao", { method: "DELETE" });
   });
 });
 

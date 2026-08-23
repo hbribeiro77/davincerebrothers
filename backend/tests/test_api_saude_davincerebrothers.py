@@ -10,3 +10,4 @@ def test_api_saude_retorna_ok() -> None:
     corpo = r.json()
     assert corpo["ok"] is True
     assert "ffmpeg" in corpo
+    assert corpo["senha_exigida"] is False

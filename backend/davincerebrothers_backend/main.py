@@ -10,12 +10,16 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import Response
 
 from davincerebrothers_backend.modulo_configuracao_diretorio_dados_davincerebrothers import (
     ffmpeg_esta_disponivel_davincerebrothers,
     obter_diretorio_dados_davincerebrothers,
+    obter_diretorio_frontend_dist_davincerebrothers,
 )
 from davincerebrothers_backend.modulo_extrair_wav_janela_fonte_cue_davincerebrothers import (
     extrair_wav_da_janela_fonte_davincerebrothers,
@@ -82,10 +86,39 @@ from davincerebrothers_backend.modulo_pipeline_gerar_video_projeto_davincerebrot
     persistir_projeto_como_patch_davincerebrothers,
     validar_projeto_pronto_para_gerar_davincerebrothers,
 )
+from davincerebrothers_backend.modulo_sessao_senha_compartilhada_davincerebrothers import (
+    NOME_COOKIE_SESSAO_DAVINCEREBROTHERS,
+    VALIDADE_SESSAO_SEGUNDOS_DAVINCEREBROTHERS,
+    caminho_esta_liberado_sem_sessao_davincerebrothers,
+    cookie_sessao_deve_ser_secure_davincerebrothers,
+    emitir_valor_cookie_sessao_davincerebrothers,
+    senha_acesso_esta_exigida_davincerebrothers,
+    senha_bate_com_configurada_davincerebrothers,
+    valor_cookie_sessao_e_valido_davincerebrothers,
+)
 
 EXTENSOES_VIDEO_DAVINCEREBROTHERS = {".mp4", ".webm", ".mkv", ".mov"}
 TETO_UPLOAD_BYTES_DAVINCEREBROTHERS = 2 * 1024**3
 MENSAGEM_FFMPEG_AUSENTE_DAVINCEREBROTHERS = "ffmpeg/ffprobe não encontrados no PATH."
+MENSAGEM_FRONTEND_DIST_AUSENTE_DAVINCEREBROTHERS = (
+    "frontend/dist não encontrado. No frontend, rode: npm install && npm run build"
+)
+
+
+class MiddlewareSenhaAcessoDavincerebrothers(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        if not senha_acesso_esta_exigida_davincerebrothers():
+            return await call_next(request)
+        caminho = request.url.path
+        if caminho_esta_liberado_sem_sessao_davincerebrothers(request.method, caminho):
+            return await call_next(request)
+        if valor_cookie_sessao_e_valido_davincerebrothers(
+            request.cookies.get(NOME_COOKIE_SESSAO_DAVINCEREBROTHERS)
+        ):
+            return await call_next(request)
+        if caminho.startswith("/api/"):
+            return JSONResponse({"detail": "Não autenticado."}, status_code=401)
+        return RedirectResponse(url="/entrar", status_code=302)
 
 
 @asynccontextmanager
@@ -104,10 +137,27 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(MiddlewareSenhaAcessoDavincerebrothers)
 
 
 class PedidoCriarProjetoDavincerebrothers(BaseModel):
     titulo: str
+
+
+class PedidoSessaoAcessoDavincerebrothers(BaseModel):
+    senha: str
+
+
+def _gravar_cookie_sessao_davincerebrothers(resposta: Response, valor: str) -> None:
+    resposta.set_cookie(
+        key=NOME_COOKIE_SESSAO_DAVINCEREBROTHERS,
+        value=valor,
+        httponly=True,
+        samesite="lax",
+        path="/",
+        secure=cookie_sessao_deve_ser_secure_davincerebrothers(),
+        max_age=VALIDADE_SESSAO_SEGUNDOS_DAVINCEREBROTHERS,
+    )
 
 
 def _http_projeto_nao_encontrado_davincerebrothers() -> HTTPException:
@@ -181,7 +231,29 @@ async def _gravar_upload_com_teto_davincerebrothers(arquivo: UploadFile, destino
 
 @app.get("/api/saude")
 def api_saude_davincerebrothers() -> dict:
-    return {"ok": True, "ffmpeg": ffmpeg_esta_disponivel_davincerebrothers()}
+    return {
+        "ok": True,
+        "ffmpeg": ffmpeg_esta_disponivel_davincerebrothers(),
+        "senha_exigida": senha_acesso_esta_exigida_davincerebrothers(),
+    }
+
+
+@app.post("/api/sessao", status_code=204)
+def api_entrar_sessao_davincerebrothers(pedido: PedidoSessaoAcessoDavincerebrothers) -> Response:
+    if not senha_acesso_esta_exigida_davincerebrothers():
+        raise HTTPException(status_code=404, detail="Senha de acesso não está configurada.")
+    if not senha_bate_com_configurada_davincerebrothers(pedido.senha):
+        raise HTTPException(status_code=401, detail="Senha inválida.")
+    resposta = Response(status_code=204)
+    _gravar_cookie_sessao_davincerebrothers(resposta, emitir_valor_cookie_sessao_davincerebrothers())
+    return resposta
+
+
+@app.delete("/api/sessao", status_code=204)
+def api_sair_sessao_davincerebrothers() -> Response:
+    resposta = Response(status_code=204)
+    resposta.delete_cookie(NOME_COOKIE_SESSAO_DAVINCEREBROTHERS, path="/")
+    return resposta
 
 
 @app.post("/api/projetos")
@@ -485,3 +557,22 @@ def api_obter_arquivo_fonte_davincerebrothers(projeto_id: str, id_fonte: str) ->
         raise HTTPException(status_code=404, detail="Fonte não encontrada.")
     tipo, _ = mimetypes.guess_type(str(caminho))
     return FileResponse(path=caminho, media_type=tipo or "application/octet-stream")
+
+
+@app.get("/{caminho_spa:path}")
+def api_spa_frontend_build_davincerebrothers(caminho_spa: str):
+    dist = obter_diretorio_frontend_dist_davincerebrothers()
+    if not dist.is_dir():
+        return PlainTextResponse(MENSAGEM_FRONTEND_DIST_AUSENTE_DAVINCEREBROTHERS, status_code=503)
+    if caminho_spa:
+        candidato = (dist / caminho_spa).resolve()
+        try:
+            candidato.relative_to(dist.resolve())
+        except ValueError:
+            return PlainTextResponse(MENSAGEM_FRONTEND_DIST_AUSENTE_DAVINCEREBROTHERS, status_code=503)
+        if candidato.is_file():
+            return FileResponse(candidato)
+    indice = dist / "index.html"
+    if indice.is_file():
+        return FileResponse(indice)
+    return PlainTextResponse(MENSAGEM_FRONTEND_DIST_AUSENTE_DAVINCEREBROTHERS, status_code=503)

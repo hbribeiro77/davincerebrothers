@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
+import { ComponenteBotaoSairSessaoDavincerebrothers } from "./componente_botao_sair_sessao_davincerebrothers.tsx";
 import {
   apagarProjetoApiDavincerebrothers,
   consultarSaudeApiDavincerebrothers,
@@ -83,6 +84,9 @@ export function ComponentePaginaHomeListaProjetosDavincerebrothers() {
               <p className="dv-header-subtitulo">
                 Editor de vídeo por cues — recorte, legendas e MP4 local.
               </p>
+            </div>
+            <div className="dv-header-toolbar dv-header-toolbar--direita">
+              <ComponenteBotaoSairSessaoDavincerebrothers />
             </div>
           </div>
         </div>

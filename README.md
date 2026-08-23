@@ -30,6 +30,30 @@ npm run dev
 
 A UI fica em `http://localhost:3070` e faz proxy de `/api` para `http://127.0.0.1:5070`.
 
+## Um processo (VPS)
+
+Na VPS o Vite não sobe. A API serve o build de `frontend/dist` na **mesma porta 5070**.
+
+```bash
+export DAVINCEREBROTHERS_SENHA_ACESSO='uma-senha-sua'
+# opcional: DAVINCEREBROTHERS_DATA_DIR=/var/lib/davincerebrothers
+# opcional: DAVINCEREBROTHERS_COOKIE_SECURE=1   # só atrás de HTTPS
+# opcional: DAVINCEREBROTHERS_BIND_HOST=0.0.0.0
+# opcional: DAVINCEREBROTHERS_PORTA=5070
+# opcional: DAVINCEREBROTHERS_REBUILD_UI=1      # força npm run build
+chmod +x subir_aplicacao_um_processo_ui_e_api_5070_davincerebrothers.sh
+./subir_aplicacao_um_processo_ui_e_api_5070_davincerebrothers.sh
+```
+
+Abra `http://IP:5070`, informe a senha e use o editor. Sem `DAVINCEREBROTHERS_SENHA_ACESSO` o app fica aberto (igual ao PC).
+
+Não commite a senha. Exemplo de unit systemd (não é instalado pelo script):
+
+```
+ExecStart=/usr/bin/bash /opt/davincerebrothers/subir_aplicacao_um_processo_ui_e_api_5070_davincerebrothers.sh
+Environment=DAVINCEREBROTHERS_SENHA_ACESSO=troque
+```
+
 ## Dados locais
 
 Por padrão os projetos ficam em `dados_locais_davincerebrothers/` na raiz do repositório. Para outro caminho, defina `DAVINCEREBROTHERS_DATA_DIR`.

@@ -8,6 +8,10 @@ def obter_diretorio_raiz_repositorio_davincerebrothers() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def obter_diretorio_frontend_dist_davincerebrothers() -> Path:
+    return obter_diretorio_raiz_repositorio_davincerebrothers() / "frontend" / "dist"
+
+
 def obter_diretorio_dados_davincerebrothers() -> Path:
     bruto = (os.environ.get("DAVINCEREBROTHERS_DATA_DIR") or "").strip()
     if bruto:
