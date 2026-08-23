@@ -9,6 +9,9 @@ def obter_diretorio_raiz_repositorio_davincerebrothers() -> Path:
 
 
 def obter_diretorio_frontend_dist_davincerebrothers() -> Path:
+    bruto = (os.environ.get("DAVINCEREBROTHERS_FRONTEND_DIST") or "").strip()
+    if bruto:
+        return Path(bruto)
     return obter_diretorio_raiz_repositorio_davincerebrothers() / "frontend" / "dist"
 
 

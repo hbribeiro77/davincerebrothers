@@ -1,0 +1,15 @@
+.git
+.cursor
+.superpowers
+dados_locais_davincerebrothers
+backend/.venv
+backend/**/__pycache__
+backend/*.egg-info
+frontend/node_modules
+frontend/dist
+frontend/tsconfig.tsbuildinfo
+**/.pytest_cache
+**/.env
+**/*.md
+docs
+agent-transcripts

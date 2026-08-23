@@ -1,0 +1,18 @@
+services:
+  davincerebrothers:
+    build:
+      context: .
+      dockerfile: dockerfile_construir_e_servir_ui_e_api_5070_davincerebrothers
+    image: davincerebrothers:local
+    ports:
+      - "5070:5070"
+    environment:
+      DAVINCEREBROTHERS_DATA_DIR: /dados
+      DAVINCEREBROTHERS_SENHA_ACESSO: ${DAVINCEREBROTHERS_SENHA_ACESSO:-}
+      DAVINCEREBROTHERS_COOKIE_SECURE: ${DAVINCEREBROTHERS_COOKIE_SECURE:-}
+    volumes:
+      - davincerebrothers_dados:/dados
+    restart: unless-stopped
+
+volumes:
+  davincerebrothers_dados:

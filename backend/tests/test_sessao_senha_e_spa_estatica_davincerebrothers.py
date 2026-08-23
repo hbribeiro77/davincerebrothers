@@ -1,6 +1,9 @@
 from fastapi.testclient import TestClient
 
 from davincerebrothers_backend.main import app
+from davincerebrothers_backend.modulo_configuracao_diretorio_dados_davincerebrothers import (
+    obter_diretorio_frontend_dist_davincerebrothers,
+)
 
 
 def test_api_saude_declara_senha_nao_exigida_por_padrao(monkeypatch) -> None:
@@ -106,3 +109,8 @@ def test_spa_serve_index_html_do_dist(tmp_path, monkeypatch) -> None:
     r = cliente.get("/projetos/qualquer")
     assert r.status_code == 200
     assert "davincerebrothers" in r.text
+
+
+def test_diretorio_dist_respeita_env(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("DAVINCEREBROTHERS_FRONTEND_DIST", str(tmp_path))
+    assert obter_diretorio_frontend_dist_davincerebrothers() == tmp_path

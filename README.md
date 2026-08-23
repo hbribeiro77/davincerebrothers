@@ -47,6 +47,23 @@ chmod +x subir_aplicacao_um_processo_ui_e_api_5070_davincerebrothers.sh
 
 Abra `http://IP:5070`, informe a senha e use o editor. Sem `DAVINCEREBROTHERS_SENHA_ACESSO` o app fica aberto (igual ao PC).
 
+### Docker (VPS)
+
+Na pasta do clone, com Docker e Compose instalados:
+
+```bash
+cp exemplo_variaveis_ambiente_docker_davincerebrothers.env .env
+# edite .env e coloque DAVINCEREBROTHERS_SENHA_ACESSO
+docker compose up --build -d
+```
+
+Isso faz o **build da UI dentro da imagem**, instala o backend e o ffmpeg, e sobe um container na porta **5070**. Os projetos ficam no volume `davincerebrothers_dados`.
+
+```bash
+docker compose logs -f
+docker compose down
+```
+
 Não commite a senha. Exemplo de unit systemd (não é instalado pelo script):
 
 ```
