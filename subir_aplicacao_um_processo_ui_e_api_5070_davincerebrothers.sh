@@ -47,10 +47,14 @@ echo "[2/3] Build da UI..."
   if [ ! -d node_modules ]; then
     npm install
   fi
-  if [ ! -f dist/index.html ] || [ "${DAVINCEREBROTHERS_REBUILD_UI:-}" = "1" ]; then
-    npm run build
+  if [ "${DAVINCEREBROTHERS_SKIP_UI_BUILD:-}" = "1" ]; then
+    if [ ! -f dist/index.html ]; then
+      echo "[erro] frontend/dist ausente. Rode sem DAVINCEREBROTHERS_SKIP_UI_BUILD." >&2
+      exit 1
+    fi
+    echo "       Pulando build (DAVINCEREBROTHERS_SKIP_UI_BUILD=1)."
   else
-    echo "       frontend/dist já existe (DAVINCEREBROTHERS_REBUILD_UI=1 para rebuild)."
+    npm run build
   fi
 )
 

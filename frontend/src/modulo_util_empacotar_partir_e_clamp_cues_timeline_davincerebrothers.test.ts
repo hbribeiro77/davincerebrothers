@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CueProjetoUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
 import {
   aplicarRecorteOrigemUmParaUmDavincerebrothers,
+  aplicarTrocaFonteNaCueDavincerebrothers,
   clampJanelaVideoCueDentroDaDuracaoFonteDavincerebrothers,
   empacotarCuesTimelineSemGapsDavincerebrothers,
   partirCueProjetoNoMeioDavincerebrothers,
@@ -160,5 +161,65 @@ describe("aplicarRecorteOrigemUmParaUmDavincerebrothers", () => {
     expect(recortadas[1].fimTimelineSegundos).toBe(9);
     expect(recortadas[1].inicioVideoSegundos).toBe(0);
     expect(recortadas[1].fimVideoSegundos).toBe(5);
+  });
+});
+
+describe("aplicarTrocaFonteNaCueDavincerebrothers", () => {
+  it("troca idFonteVideo, zera a janela no vídeo novo e reempacota a timeline", () => {
+    const cues = [
+      cue({
+        id: "a",
+        inicioTimelineSegundos: 0,
+        fimTimelineSegundos: 10,
+        inicioVideoSegundos: 20,
+        fimVideoSegundos: 30,
+        idFonteVideo: "m0123456789ab",
+      }),
+      cue({
+        id: "b",
+        inicioTimelineSegundos: 10,
+        fimTimelineSegundos: 15,
+        inicioVideoSegundos: 0,
+        fimVideoSegundos: 5,
+        idFonteVideo: "m0123456789ab",
+      }),
+    ];
+
+    const trocadas = aplicarTrocaFonteNaCueDavincerebrothers(
+      cues,
+      0,
+      "mffffffffffffffff",
+      4,
+    );
+
+    expect(trocadas[0].idFonteVideo).toBe("mffffffffffffffff");
+    expect(trocadas[0].inicioVideoSegundos).toBe(0);
+    expect(trocadas[0].fimVideoSegundos).toBe(4);
+    expect(trocadas[0].inicioTimelineSegundos).toBe(0);
+    expect(trocadas[0].fimTimelineSegundos).toBe(4);
+    expect(trocadas[1].inicioTimelineSegundos).toBe(4);
+    expect(trocadas[1].fimTimelineSegundos).toBe(9);
+    expect(trocadas[1].idFonteVideo).toBe("m0123456789ab");
+  });
+
+  it("mantém a janela se a fonte escolhida já for a da cue", () => {
+    const cues = [
+      cue({
+        id: "a",
+        inicioVideoSegundos: 2,
+        fimVideoSegundos: 6,
+        idFonteVideo: "m0123456789ab",
+      }),
+    ];
+
+    const iguais = aplicarTrocaFonteNaCueDavincerebrothers(
+      cues,
+      0,
+      "m0123456789ab",
+      20,
+    );
+
+    expect(iguais[0].inicioVideoSegundos).toBe(2);
+    expect(iguais[0].fimVideoSegundos).toBe(6);
   });
 });

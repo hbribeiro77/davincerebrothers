@@ -10,7 +10,8 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import type { CSSProperties } from "react";
 
-import type { CueProjetoUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
+import type { CueProjetoUiDavincerebrothers, FonteMidiaUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
+import { rotuloFonteMidiaProjetoDavincerebrothers } from "./modulo_util_rotulo_fonte_midia_projeto_davincerebrothers.ts";
 
 type PropsListaCartoesCuesSortableDavincerebrothers = {
   cues: CueProjetoUiDavincerebrothers[];
@@ -20,6 +21,8 @@ type PropsListaCartoesCuesSortableDavincerebrothers = {
   aoExcluirCue: (indice: number) => void;
   aoReordenarCues: (de: number, para: number) => void;
   aoAbrirOrigem: (indice: number) => void;
+  aoAbrirFonte: (indice: number) => void;
+  fontes: FonteMidiaUiDavincerebrothers[];
   desabilitado?: boolean;
 };
 
@@ -51,6 +54,8 @@ function CartaoCueSortableDavincerebrothers({
   aoAlterarTexto,
   aoExcluir,
   aoAbrirOrigem,
+  aoAbrirFonte,
+  rotuloFonte,
   aoMover,
   desabilitado,
 }: {
@@ -62,6 +67,8 @@ function CartaoCueSortableDavincerebrothers({
   aoAlterarTexto: (texto: string) => void;
   aoExcluir: () => void;
   aoAbrirOrigem: () => void;
+  aoAbrirFonte: () => void;
+  rotuloFonte: string;
   aoMover: (para: number) => void;
   desabilitado: boolean;
 }) {
@@ -156,6 +163,9 @@ function CartaoCueSortableDavincerebrothers({
             tela {formatarDuracaoCurtaDavincerebrothers(duracaoTela)}
           </span>
         ) : null}
+        <span className="dv-cartao-cue-fonte" title={`Vídeo desta cue: ${rotuloFonte}`}>
+          {rotuloFonte}
+        </span>
         <button
           type="button"
           className="dv-cartao-cue-mini"
@@ -171,6 +181,18 @@ function CartaoCueSortableDavincerebrothers({
           type="button"
           className="dv-cartao-cue-mini"
           disabled={desabilitado}
+          title="Trocar o vídeo de origem desta cue"
+          onClick={(evento) => {
+            evento.stopPropagation();
+            aoAbrirFonte();
+          }}
+        >
+          Fonte
+        </button>
+        <button
+          type="button"
+          className="dv-cartao-cue-mini"
+          disabled={desabilitado}
           title="Recortar trecho na origem desta cue"
           onClick={(evento) => {
             evento.stopPropagation();
@@ -179,9 +201,6 @@ function CartaoCueSortableDavincerebrothers({
         >
           Origem
         </button>
-      </div>
-      <div className="dv-cartao-cue-acoes-extras">
-        {silencio ? <span className="dv-cartao-cue-badge-silencio">Sem narração</span> : null}
         <button
           type="button"
           className="dv-cartao-cue-excluir"
@@ -195,6 +214,11 @@ function CartaoCueSortableDavincerebrothers({
           Excluir
         </button>
       </div>
+      {silencio ? (
+        <div className="dv-cartao-cue-acoes-extras">
+          <span className="dv-cartao-cue-badge-silencio">Sem narração</span>
+        </div>
+      ) : null}
       <div className="dv-cartao-cue-textos">
         <span className="dv-cartao-cue-rotulo">Legenda</span>
         <textarea
@@ -220,6 +244,8 @@ export function ComponenteListaCartoesCuesSortableDavincerebrothers({
   aoExcluirCue,
   aoReordenarCues,
   aoAbrirOrigem,
+  aoAbrirFonte,
+  fontes,
   desabilitado = false,
 }: PropsListaCartoesCuesSortableDavincerebrothers) {
   const sensores = useSensors(
@@ -258,6 +284,8 @@ export function ComponenteListaCartoesCuesSortableDavincerebrothers({
                 aoAlterarTexto={(texto) => aoAlterarTextoCue(indice, texto)}
                 aoExcluir={() => aoExcluirCue(indice)}
                 aoAbrirOrigem={() => aoAbrirOrigem(indice)}
+                aoAbrirFonte={() => aoAbrirFonte(indice)}
+                rotuloFonte={rotuloFonteMidiaProjetoDavincerebrothers(fontes, cue.idFonteVideo)}
                 aoMover={(para) => aoReordenarCues(indice, para)}
                 desabilitado={desabilitado}
               />

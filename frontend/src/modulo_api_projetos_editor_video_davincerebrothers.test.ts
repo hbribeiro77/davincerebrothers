@@ -10,11 +10,13 @@ import {
   criarProjetoApiDavincerebrothers,
   gerarVideoApiDavincerebrothers,
   importarFonteApiDavincerebrothers,
+  importarFonteYoutubeApiDavincerebrothers,
   listarProjetosApiDavincerebrothers,
   listarVersoesVideoApiDavincerebrothers,
   montarUrlExportacaoLegendasProjetoDavincerebrothers,
   montarUrlExportacaoVideoProjetoDavincerebrothers,
   obterProjetoApiDavincerebrothers,
+  apagarFonteApiDavincerebrothers,
   salvarProjetoApiDavincerebrothers,
   tornarVersaoVideoAtualApiDavincerebrothers,
 } from "./modulo_api_projetos_editor_video_davincerebrothers.ts";
@@ -296,6 +298,71 @@ describe("importarFonteApiDavincerebrothers", () => {
     expect(init.method).toBe("POST");
     expect(init.body).toBeInstanceOf(FormData);
     expect((init.body as FormData).get("arquivo")).toBe(arquivo);
+  });
+
+  it("envia criar_cue=false na query quando a mídia só entra na biblioteca", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      respostaJsonDavincerebrothers(corpoApiDetalheAposSalvarDavincerebrothers()),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const arquivo = new File(["bytes"], "extra.mp4", { type: "video/mp4" });
+
+    await importarFonteApiDavincerebrothers("proj-1", arquivo, { criarCue: false });
+
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/projetos/proj-1/fontes?criar_cue=false");
+  });
+});
+
+describe("importarFonteYoutubeApiDavincerebrothers", () => {
+  it("envia POST JSON com url para /api/projetos/{id}/fontes/youtube", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      respostaJsonDavincerebrothers(corpoApiDetalheAposSalvarDavincerebrothers()),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await importarFonteYoutubeApiDavincerebrothers("proj-1", "https://youtu.be/dQw4w9WgXcQ");
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/projetos/proj-1/fontes/youtube");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({
+      url: "https://youtu.be/dQw4w9WgXcQ",
+      criar_cue: true,
+    });
+  });
+
+  it("envia criar_cue false quando a mídia só entra na biblioteca", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      respostaJsonDavincerebrothers(corpoApiDetalheAposSalvarDavincerebrothers()),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await importarFonteYoutubeApiDavincerebrothers("proj-1", "https://youtu.be/dQw4w9WgXcQ", {
+      criarCue: false,
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      url: "https://youtu.be/dQw4w9WgXcQ",
+      criar_cue: false,
+    });
+  });
+});
+
+describe("apagarFonteApiDavincerebrothers", () => {
+  it("chama DELETE /api/projetos/{id}/fontes/{idFonte}", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      respostaJsonDavincerebrothers(corpoApiDetalheAposSalvarDavincerebrothers()),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apagarFonteApiDavincerebrothers("proj-1", "m0123456789ab");
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/projetos/proj-1/fontes/m0123456789ab", {
+      method: "DELETE",
+    });
   });
 });
 

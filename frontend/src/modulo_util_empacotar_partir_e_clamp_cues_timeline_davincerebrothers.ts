@@ -1,4 +1,5 @@
 import type { CueProjetoUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
+import { calcularJanelaVideoAposTrocaFonteDavincerebrothers } from "./modulo_util_calcular_janela_video_apos_troca_fonte_davincerebrothers.ts";
 
 const FOLGA_MIN = 0.05;
 
@@ -138,4 +139,38 @@ export function adicionarCueProvisoriaDavincerebrothers(
   const novas = [...cues];
   novas.splice(indiceInserir, 0, novaCue);
   return empacotarCuesTimelineSemGapsDavincerebrothers(novas);
+}
+
+export function aplicarTrocaFonteNaCueDavincerebrothers(
+  cues: CueProjetoUiDavincerebrothers[],
+  indice: number,
+  idFonteNova: string,
+  duracaoFonteNovaSegundos: number,
+): CueProjetoUiDavincerebrothers[] {
+  const atual = cues[indice];
+  if (!atual) {
+    return [...cues];
+  }
+  const janela = calcularJanelaVideoAposTrocaFonteDavincerebrothers({
+    idFonteAnterior: atual.idFonteVideo,
+    idFonteNova,
+    inicioVideoSegundos: atual.inicioVideoSegundos,
+    fimVideoSegundos: atual.fimVideoSegundos,
+    duracaoCueTimelineSegundos: Math.max(
+      0,
+      atual.fimTimelineSegundos - atual.inicioTimelineSegundos,
+    ),
+    duracaoFonteNovaSegundos,
+  });
+  const atualizadas = cues.map((cue, i) =>
+    i === indice
+      ? {
+          ...cue,
+          idFonteVideo: idFonteNova,
+          inicioVideoSegundos: janela.inicioVideoSegundos,
+          fimVideoSegundos: janela.fimVideoSegundos,
+        }
+      : cue,
+  );
+  return empacotarCuesTimelineSemGapsDavincerebrothers(atualizadas);
 }

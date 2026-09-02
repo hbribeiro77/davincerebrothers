@@ -14,6 +14,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 davincerebrothers
+# yt-dlp precisa de Node 22+ (EJS) para extrair vídeos do YouTube.
+COPY --from=construir_ui_davincerebrothers /usr/local/bin/node /usr/local/bin/node
 
 WORKDIR /app
 COPY backend/pyproject.toml /app/backend/pyproject.toml

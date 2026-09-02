@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import mimetypes
+import shutil
+import tempfile
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
@@ -21,9 +23,19 @@ from davincerebrothers_backend.modulo_configuracao_diretorio_dados_davincerebrot
     obter_diretorio_dados_davincerebrothers,
     obter_diretorio_frontend_dist_davincerebrothers,
 )
+from davincerebrothers_backend.modulo_baixar_video_youtube_via_yt_dlp_davincerebrothers import (
+    ErroDownloadYoutubeDavincerebrothers,
+    baixar_video_youtube_para_arquivo_davincerebrothers,
+    montar_nome_original_fonte_youtube_davincerebrothers,
+    yt_dlp_esta_disponivel_davincerebrothers,
+)
 from davincerebrothers_backend.modulo_extrair_wav_janela_fonte_cue_davincerebrothers import (
     extrair_wav_da_janela_fonte_davincerebrothers,
     stderr_indica_video_sem_audio_davincerebrothers,
+)
+from davincerebrothers_backend.modulo_validar_url_video_youtube_importar_fonte_davincerebrothers import (
+    ErroUrlVideoYoutubeDavincerebrothers,
+    validar_e_normalizar_url_video_youtube_davincerebrothers,
 )
 from davincerebrothers_backend.modulo_ffmpeg_executar_e_extrair_audio_davincerebrothers import (
     ErroFfmpegDavincerebrothers,
@@ -148,6 +160,11 @@ class PedidoSessaoAcessoDavincerebrothers(BaseModel):
     senha: str
 
 
+class PedidoImportarFonteYoutubeDavincerebrothers(BaseModel):
+    url: str
+    criar_cue: bool = True
+
+
 def _gravar_cookie_sessao_davincerebrothers(resposta: Response, valor: str) -> None:
     resposta.set_cookie(
         key=NOME_COOKIE_SESSAO_DAVINCEREBROTHERS,
@@ -227,6 +244,68 @@ async def _gravar_upload_com_teto_davincerebrothers(arquivo: UploadFile, destino
             destino.unlink()
         raise
     return escrito
+
+
+async def _finalizar_fonte_video_gravada_davincerebrothers(
+    *,
+    data_dir: Path,
+    projeto: ProjetoDavincerebrothers,
+    pasta: Path,
+    pasta_fontes: Path,
+    item,
+    destino: Path,
+    tamanho: int,
+    criar_cue: bool,
+) -> Path | None:
+    duracao = await obter_duracao_video_segundos_via_ffprobe_davincerebrothers(destino)
+    if duracao <= 0:
+        raise HTTPException(status_code=400, detail="Não foi possível obter a duração do vídeo.")
+    item = confirmar_item_fonte_no_manifesto_davincerebrothers(
+        pasta_fontes=pasta_fontes,
+        item=item,
+        tamanho_bytes=tamanho,
+        duracao_segundos=duracao,
+    )
+    if not criar_cue:
+        return None
+    cue_id = str(uuid.uuid4())
+    caminho_wav = caminho_wav_da_cue_davincerebrothers(pasta, cue_id)
+    audio = "original"
+    sem_narracao = False
+    try:
+        await extrair_wav_da_janela_fonte_davincerebrothers(
+            caminho_video=destino,
+            inicio=0.0,
+            fim=duracao,
+            caminho_wav=caminho_wav,
+        )
+    except ErroFfmpegDavincerebrothers as exc:
+        if caminho_wav.is_file():
+            caminho_wav.unlink()
+        if stderr_indica_video_sem_audio_davincerebrothers(str(exc)):
+            audio = "silencio"
+            sem_narracao = True
+        else:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    inicio_timeline = projeto.cues[-1].fim_timeline_segundos if projeto.cues else 0.0
+    projeto.cues.append(
+        CueProjetoDavincerebrothers(
+            id=cue_id,
+            texto=item.nome_original,
+            inicio_timeline_segundos=inicio_timeline,
+            fim_timeline_segundos=inicio_timeline + duracao,
+            inicio_video_segundos=0.0,
+            fim_video_segundos=duracao,
+            id_fonte_video=item.id,
+            audio=audio,
+            voz_tts="",
+            texto_tts="",
+            sem_narracao=sem_narracao,
+        )
+    )
+    projeto.atualizado_em = _agora_utc_iso_davincerebrothers()
+    gravar_projeto_json_davincerebrothers(pasta, projeto)
+    return caminho_wav if caminho_wav.is_file() else None
 
 
 @app.get("/api/saude")
@@ -461,6 +540,7 @@ def api_apagar_projeto_davincerebrothers(projeto_id: str) -> dict:
 async def api_importar_fonte_davincerebrothers(
     projeto_id: str,
     arquivo: UploadFile = File(...),
+    criar_cue: bool = Query(True),
 ) -> dict:
     data_dir = obter_diretorio_dados_davincerebrothers()
     try:
@@ -483,59 +563,98 @@ async def api_importar_fonte_davincerebrothers(
         nome_original=nome_original,
         extensao_com_ponto=extensao,
     )
-    cue_id = str(uuid.uuid4())
-    caminho_wav = caminho_wav_da_cue_davincerebrothers(pasta, cue_id)
+    caminho_wav: Path | None = None
     try:
         tamanho = await _gravar_upload_com_teto_davincerebrothers(arquivo, destino)
-        duracao = await obter_duracao_video_segundos_via_ffprobe_davincerebrothers(destino)
-        if duracao <= 0:
-            raise HTTPException(status_code=400, detail="Não foi possível obter a duração do vídeo.")
-        item = confirmar_item_fonte_no_manifesto_davincerebrothers(
+        caminho_wav = await _finalizar_fonte_video_gravada_davincerebrothers(
+            data_dir=data_dir,
+            projeto=projeto,
+            pasta=pasta,
             pasta_fontes=pasta_fontes,
             item=item,
-            tamanho_bytes=tamanho,
-            duracao_segundos=duracao,
+            destino=destino,
+            tamanho=tamanho,
+            criar_cue=criar_cue,
         )
-        audio = "original"
-        sem_narracao = False
-        try:
-            await extrair_wav_da_janela_fonte_davincerebrothers(
-                caminho_video=destino,
-                inicio=0.0,
-                fim=duracao,
-                caminho_wav=caminho_wav,
-            )
-        except ErroFfmpegDavincerebrothers as exc:
-            if caminho_wav.is_file():
-                caminho_wav.unlink()
-            if stderr_indica_video_sem_audio_davincerebrothers(str(exc)):
-                audio = "silencio"
-                sem_narracao = True
-            else:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-        inicio_timeline = projeto.cues[-1].fim_timeline_segundos if projeto.cues else 0.0
-        projeto.cues.append(
-            CueProjetoDavincerebrothers(
-                id=cue_id,
-                texto=item.nome_original,
-                inicio_timeline_segundos=inicio_timeline,
-                fim_timeline_segundos=inicio_timeline + duracao,
-                inicio_video_segundos=0.0,
-                fim_video_segundos=duracao,
-                id_fonte_video=item.id,
-                audio=audio,
-                voz_tts="",
-                texto_tts="",
-                sem_narracao=sem_narracao,
-            )
-        )
-        projeto.atualizado_em = _agora_utc_iso_davincerebrothers()
-        gravar_projeto_json_davincerebrothers(pasta, projeto)
     except Exception:
         remover_item_fonte_davincerebrothers(pasta_fontes, item.id)
         if destino.is_file():
             destino.unlink()
-        if caminho_wav.is_file():
+        if caminho_wav is not None and caminho_wav.is_file():
+            caminho_wav.unlink()
+        raise
+    return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)
+
+
+@app.post("/api/projetos/{projeto_id}/fontes/youtube")
+async def api_importar_fonte_youtube_davincerebrothers(
+    projeto_id: str,
+    pedido: PedidoImportarFonteYoutubeDavincerebrothers,
+) -> dict:
+    try:
+        url = validar_e_normalizar_url_video_youtube_davincerebrothers(pedido.url)
+    except ErroUrlVideoYoutubeDavincerebrothers as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not yt_dlp_esta_disponivel_davincerebrothers():
+        raise HTTPException(
+            status_code=400,
+            detail="yt-dlp não encontrado. Instale com: python -m pip install yt-dlp",
+        )
+    if not ffmpeg_esta_disponivel_davincerebrothers():
+        raise HTTPException(status_code=400, detail=MENSAGEM_FFMPEG_AUSENTE_DAVINCEREBROTHERS)
+    data_dir = obter_diretorio_dados_davincerebrothers()
+    try:
+        projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
+    except FileNotFoundError:
+        raise _http_projeto_nao_encontrado_davincerebrothers()
+    pasta = pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
+    _recusar_se_geracao_em_andamento_davincerebrothers(pasta, projeto.id)
+    pasta_fontes = pasta / "fontes"
+    item = None
+    destino: Path | None = None
+    caminho_wav: Path | None = None
+    try:
+        with tempfile.TemporaryDirectory(prefix="yt_import_") as tmp:
+            baixado, titulo = await baixar_video_youtube_para_arquivo_davincerebrothers(
+                url,
+                Path(tmp),
+            )
+            extensao = baixado.suffix.lower()
+            if extensao not in EXTENSOES_VIDEO_DAVINCEREBROTHERS:
+                raise HTTPException(status_code=400, detail="Extensão de vídeo não suportada.")
+            nome_original = montar_nome_original_fonte_youtube_davincerebrothers(titulo, extensao)
+            item, destino = alocar_destino_nova_fonte_davincerebrothers(
+                pasta_fontes=pasta_fontes,
+                nome_original=nome_original,
+                extensao_com_ponto=extensao,
+            )
+            shutil.copy2(baixado, destino)
+            caminho_wav = await _finalizar_fonte_video_gravada_davincerebrothers(
+                data_dir=data_dir,
+                projeto=projeto,
+                pasta=pasta,
+                pasta_fontes=pasta_fontes,
+                item=item,
+                destino=destino,
+                tamanho=destino.stat().st_size,
+                criar_cue=pedido.criar_cue,
+            )
+    except ErroDownloadYoutubeDavincerebrothers as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except HTTPException:
+        if item is not None:
+            remover_item_fonte_davincerebrothers(pasta_fontes, item.id)
+        if destino is not None and destino.is_file():
+            destino.unlink()
+        if caminho_wav is not None and caminho_wav.is_file():
+            caminho_wav.unlink()
+        raise
+    except Exception:
+        if item is not None:
+            remover_item_fonte_davincerebrothers(pasta_fontes, item.id)
+        if destino is not None and destino.is_file():
+            destino.unlink()
+        if caminho_wav is not None and caminho_wav.is_file():
             caminho_wav.unlink()
         raise
     return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)
@@ -559,6 +678,29 @@ def api_obter_arquivo_fonte_davincerebrothers(projeto_id: str, id_fonte: str) ->
     return FileResponse(path=caminho, media_type=tipo or "application/octet-stream")
 
 
+@app.delete("/api/projetos/{projeto_id}/fontes/{id_fonte}")
+def api_apagar_fonte_davincerebrothers(projeto_id: str, id_fonte: str) -> dict:
+    data_dir = obter_diretorio_dados_davincerebrothers()
+    try:
+        projeto = ler_projeto_json_davincerebrothers(data_dir, projeto_id)
+    except FileNotFoundError:
+        raise _http_projeto_nao_encontrado_davincerebrothers()
+    pasta = pasta_do_projeto_davincerebrothers(data_dir, projeto.id)
+    _recusar_se_geracao_em_andamento_davincerebrothers(pasta, projeto.id)
+    pasta_fontes = pasta / "fontes"
+    id_limpo = (id_fonte or "").strip()
+    itens = listar_itens_fontes_davincerebrothers(pasta_fontes)
+    if not any(item.id == id_limpo for item in itens):
+        raise HTTPException(status_code=404, detail="Fonte não encontrada.")
+    if any(cue.id_fonte_video == id_limpo for cue in projeto.cues):
+        raise HTTPException(
+            status_code=409,
+            detail="Esta mídia ainda é usada por uma cue. Troque a fonte da cue antes de excluir.",
+        )
+    remover_item_fonte_davincerebrothers(pasta_fontes, id_limpo)
+    return _corpo_projeto_com_fontes_davincerebrothers(data_dir, projeto)
+
+
 @app.get("/{caminho_spa:path}")
 def api_spa_frontend_build_davincerebrothers(caminho_spa: str):
     dist = obter_diretorio_frontend_dist_davincerebrothers()
@@ -569,10 +711,22 @@ def api_spa_frontend_build_davincerebrothers(caminho_spa: str):
         try:
             candidato.relative_to(dist.resolve())
         except ValueError:
-            return PlainTextResponse(MENSAGEM_FRONTEND_DIST_AUSENTE_DAVINCEREBROTHERS, status_code=503)
+            raise HTTPException(status_code=404, detail="Arquivo não encontrado.")
         if candidato.is_file():
-            return FileResponse(candidato)
+            sufixo = candidato.suffix.lower()
+            tipo, _ = mimetypes.guess_type(str(candidato))
+            if sufixo == ".js":
+                tipo = "application/javascript"
+            elif sufixo == ".css":
+                tipo = "text/css"
+            return FileResponse(path=candidato, media_type=tipo or "application/octet-stream")
+        if Path(caminho_spa).suffix:
+            raise HTTPException(status_code=404, detail="Arquivo estático não encontrado.")
     indice = dist / "index.html"
     if indice.is_file():
-        return FileResponse(indice)
+        return FileResponse(
+            path=indice,
+            media_type="text/html; charset=utf-8",
+            headers={"Cache-Control": "no-store"},
+        )
     return PlainTextResponse(MENSAGEM_FRONTEND_DIST_AUSENTE_DAVINCEREBROTHERS, status_code=503)

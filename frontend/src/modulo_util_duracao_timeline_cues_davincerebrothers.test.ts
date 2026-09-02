@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { CueProjetoUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
 import {
+  currentTimeFonteChegouAoFimDaJanelaCueDavincerebrothers,
+  currentTimeFonteEstaAntesDaJanelaCueDavincerebrothers,
   encontrarIndiceCueNoTempoTimelineDavincerebrothers,
   formatarSegundosComoMmSsDavincerebrothers,
   mapearCurrentTimeFonteParaTempoTimelineDavincerebrothers,
@@ -143,5 +145,39 @@ describe("resolverIndiceCueParaTempoAposReconstruirListaDavincerebrothers", () =
 
     expect(resolucao.indice).toBe(1);
     expect(resolucao.deveSeek).toBe(false);
+  });
+});
+
+describe("currentTimeFonteEstaAntesDaJanelaCueDavincerebrothers", () => {
+  it("é true quando o player está no início do arquivo e a cue começa em 10 s", () => {
+    const recorte = cue({
+      id: "recorte",
+      inicioTimelineSegundos: 0,
+      fimTimelineSegundos: 5,
+      inicioVideoSegundos: 10,
+      fimVideoSegundos: 15,
+    });
+
+    expect(currentTimeFonteEstaAntesDaJanelaCueDavincerebrothers(recorte, 0)).toBe(true);
+    expect(currentTimeFonteEstaAntesDaJanelaCueDavincerebrothers(recorte, 10)).toBe(false);
+  });
+});
+
+describe("currentTimeFonteChegouAoFimDaJanelaCueDavincerebrothers", () => {
+  it("é true no fim da janela da origem, mesmo que a timeline ainda caiba", () => {
+    const recorte = cue({
+      id: "recorte",
+      inicioTimelineSegundos: 0,
+      fimTimelineSegundos: 5,
+      inicioVideoSegundos: 10,
+      fimVideoSegundos: 15,
+    });
+
+    expect(currentTimeFonteChegouAoFimDaJanelaCueDavincerebrothers(recorte, 15, 5)).toBe(
+      true,
+    );
+    expect(currentTimeFonteChegouAoFimDaJanelaCueDavincerebrothers(recorte, 12, 2)).toBe(
+      false,
+    );
   });
 });

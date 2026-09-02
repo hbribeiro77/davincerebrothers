@@ -103,3 +103,25 @@ export function formatarSegundosComoMmSsDavincerebrothers(segundos: number): str
   const r = s % 60;
   return `${m}:${String(r).padStart(2, "0")}`;
 }
+
+const FOLGA_FIM_JANELA_FONTE_SEGUNDOS = 0.04;
+
+export function currentTimeFonteEstaAntesDaJanelaCueDavincerebrothers(
+  cue: CueJanelaFonteDavincerebrothers,
+  currentTimeFonteSegundos: number,
+  folgaSegundos = FOLGA_FIM_JANELA_FONTE_SEGUNDOS,
+): boolean {
+  return currentTimeFonteSegundos + folgaSegundos < cue.inicioVideoSegundos;
+}
+
+export function currentTimeFonteChegouAoFimDaJanelaCueDavincerebrothers(
+  cue: CueJanelaFonteDavincerebrothers,
+  currentTimeFonteSegundos: number,
+  tempoTimelineSegundos: number,
+  folgaSegundos = FOLGA_FIM_JANELA_FONTE_SEGUNDOS,
+): boolean {
+  return (
+    currentTimeFonteSegundos >= cue.fimVideoSegundos - folgaSegundos ||
+    tempoTimelineSegundos >= cue.fimTimelineSegundos - folgaSegundos
+  );
+}

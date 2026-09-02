@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { ComponenteBotaoSairSessaoDavincerebrothers } from "./componente_botao_sair_sessao_davincerebrothers.tsx";
+import { usarDialogoConfirmacaoAcaoUiSubstituindoWindowConfirmDavincerebrothers } from "./hook_usar_dialogo_confirmacao_acao_ui_substituindo_window_confirm_davincerebrothers.tsx";
 import {
   apagarProjetoApiDavincerebrothers,
   consultarSaudeApiDavincerebrothers,
   criarProjetoApiDavincerebrothers,
   listarProjetosApiDavincerebrothers,
 } from "./modulo_api_projetos_editor_video_davincerebrothers.ts";
+import { montarOpcoesConfirmacaoApagarProjetoDavincerebrothers } from "./modulo_util_opcoes_dialogo_confirmacao_acao_ui_davincerebrothers.ts";
 import {
   formatarSegundosComoMmSsDavincerebrothers,
   somarDuracaoTimelineCuesDavincerebrothers,
@@ -24,6 +26,8 @@ function formatarDataProjetoDavincerebrothers(iso: string): string {
 
 export function ComponentePaginaHomeListaProjetosDavincerebrothers() {
   const navigate = useNavigate();
+  const { pedirConfirmacao, elementoDialogoConfirmacao } =
+    usarDialogoConfirmacaoAcaoUiSubstituindoWindowConfirmDavincerebrothers();
   const [tituloNovo, setTituloNovo] = useState("");
   const [projetos, setProjetos] = useState<ProjetoComMetadadosUiDavincerebrothers[]>(
     [],
@@ -63,7 +67,8 @@ export function ComponentePaginaHomeListaProjetosDavincerebrothers() {
   }
 
   async function aoApagarProjetoDavincerebrothers(id: string) {
-    if (!window.confirm("Apagar este projeto?")) {
+    const ok = await pedirConfirmacao(montarOpcoesConfirmacaoApagarProjetoDavincerebrothers());
+    if (!ok) {
       return;
     }
     try {
@@ -76,6 +81,7 @@ export function ComponentePaginaHomeListaProjetosDavincerebrothers() {
 
   return (
     <>
+      {elementoDialogoConfirmacao}
       <header className="dv-header-fixed">
         <div className="dv-header-inner">
           <div className="dv-header-bar">

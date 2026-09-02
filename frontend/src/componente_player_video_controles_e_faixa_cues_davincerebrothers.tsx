@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { CueProjetoUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
 import {
+  currentTimeFonteChegouAoFimDaJanelaCueDavincerebrothers,
+  currentTimeFonteEstaAntesDaJanelaCueDavincerebrothers,
   encontrarIndiceCueNoTempoTimelineDavincerebrothers,
   formatarSegundosComoMmSsDavincerebrothers,
   mapearCurrentTimeFonteParaTempoTimelineDavincerebrothers,
@@ -11,10 +13,18 @@ import {
   resolverIndiceCueParaTempoAposReconstruirListaDavincerebrothers,
   somarDuracaoTimelineCuesDavincerebrothers,
 } from "./modulo_util_duracao_timeline_cues_davincerebrothers.ts";
+import {
+  previewDeveIgnorarTimeUpdatePorSrcDeOutraFonteDavincerebrothers,
+  previewPrecisaAguardarTrocaSrcAntesDoPlayDavincerebrothers,
+} from "./modulo_util_preview_aguardar_troca_src_fonte_cue_antes_do_play_davincerebrothers.ts";
 
 import "./estilos_css_player_video_controles_e_faixa_cues_davincerebrothers.css";
 
 const VELOCIDADES_REPRODUCAO_VIDEO_DAVINCEREBROTHERS = [0.75, 1, 1.25, 1.5, 2] as const;
+
+function obterSrcElementoVideoDavincerebrothers(video: HTMLVideoElement): string {
+  return (video.getAttribute("src") || video.currentSrc || "").trim();
+}
 
 export type PropsComponentePlayerVideoControlesEFaixaCuesDavincerebrothers = {
   urlVideoSrc: string;
@@ -283,12 +293,36 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
     const dentro = t >= cue.inicioTimelineSegundos && t < cue.fimTimelineSegundos;
     const noFimUltima =
       indiceCueAtiva === lista.length - 1 && t >= cue.fimTimelineSegundos;
+    const video = videoRef.current;
+    if (
+      video &&
+      previewDeveIgnorarTimeUpdatePorSrcDeOutraFonteDavincerebrothers({
+        srcVideo: obterSrcElementoVideoDavincerebrothers(video),
+        idFonteDaCueAtiva: cue.idFonteVideo,
+      })
+    ) {
+      if (seekTimelinePendenteRef.current == null) {
+        seekTimelinePendenteRef.current =
+          dentro || noFimUltima ? t : cue.inicioTimelineSegundos;
+      }
+      queriaTocarRef.current = queriaTocarRef.current || !video.paused;
+      return;
+    }
     if (dentro || noFimUltima) {
       const video = videoRef.current;
       const pendente = seekTimelinePendenteRef.current;
-      if (video && pendente != null) {
+      if (pendente != null) {
         seekTimelinePendenteRef.current = null;
-        aplicarCurrentTimeNaFonteDavincerebrothers(video, pendente, indiceCueAtiva);
+      }
+      const alvoTimeline = pendente ?? t;
+      if (video) {
+        const alvoFonte = mapearTempoTimelineParaCurrentTimeFonteDavincerebrothers(
+          cue,
+          alvoTimeline,
+        );
+        if (Math.abs((video.currentTime || 0) - alvoFonte) > 0.08) {
+          aplicarCurrentTimeNaFonteDavincerebrothers(video, alvoTimeline, indiceCueAtiva);
+        }
       }
       return;
     }
@@ -358,6 +392,22 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
       }
       const indiceSelecionado = indiceCueAtivaRef.current;
       const cueTentativa = lista[indiceSelecionado] ?? lista[0];
+      if (
+        previewDeveIgnorarTimeUpdatePorSrcDeOutraFonteDavincerebrothers({
+          srcVideo: obterSrcElementoVideoDavincerebrothers(video),
+          idFonteDaCueAtiva: cueTentativa?.idFonteVideo || "",
+        })
+      ) {
+        return;
+      }
+      if (currentTimeFonteEstaAntesDaJanelaCueDavincerebrothers(cueTentativa, video.currentTime)) {
+        aplicarCurrentTimeNaFonteDavincerebrothers(
+          video,
+          cueTentativa.inicioTimelineSegundos,
+          indiceSelecionado >= 0 ? indiceSelecionado : 0,
+        );
+        return;
+      }
       const tempoTentativa = mapearCurrentTimeFonteParaTempoTimelineDavincerebrothers(
         cueTentativa,
         video.currentTime,
@@ -375,9 +425,11 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
         cue,
         video.currentTime,
       );
-      const noFimDaCue =
-        video.currentTime >= cue.fimVideoSegundos - 0.04 ||
-        tempo >= cue.fimTimelineSegundos - 0.04;
+      const noFimDaCue = currentTimeFonteChegouAoFimDaJanelaCueDavincerebrothers(
+        cue,
+        video.currentTime,
+        tempo,
+      );
       if (noFimDaCue) {
         const proximo = indice + 1;
         if (proximo < lista.length) {
@@ -388,6 +440,7 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
             aplicarCurrentTimeNaFonteDavincerebrothers(video, inicioProxima, proximo);
           } else {
             seekTimelinePendenteRef.current = inicioProxima;
+            queriaTocarRef.current = true;
           }
           indiceCueAtivaRef.current = proximo;
           aoClicarCueRef.current(proximo);
@@ -414,6 +467,16 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
       aoPlayRef.current?.();
     };
     const aoPauseInterno = () => {
+      const cueAtiva = cuesRef.current[indiceCueAtivaRef.current];
+      if (
+        queriaTocarRef.current &&
+        previewDeveIgnorarTimeUpdatePorSrcDeOutraFonteDavincerebrothers({
+          srcVideo: obterSrcElementoVideoDavincerebrothers(video),
+          idFonteDaCueAtiva: cueAtiva?.idFonteVideo || "",
+        })
+      ) {
+        return;
+      }
       setPausado(true);
       aoPauseRef.current?.();
     };
@@ -469,6 +532,15 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
       video.pause();
       return;
     }
+    if (
+      previewPrecisaAguardarTrocaSrcAntesDoPlayDavincerebrothers({
+        urlVideoPlayerAtual: video.getAttribute("src") || "",
+        urlVideoFonteAlvo: urlVideoSrc,
+      })
+    ) {
+      queriaTocarRef.current = true;
+      return;
+    }
     if (modoFonte && limitarAoTrechoDaCueAtiva) {
       const cueFonte = cues[indiceCueAtiva];
       if (
@@ -480,6 +552,23 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
       }
     } else if (duracaoSegundos > 0 && tempoAtualSegundos >= duracaoSegundos - 0.05) {
       aplicarTempoTimelineDavincerebrothers(0);
+    } else if (!modoFonte) {
+      const cuePlay = cues[indiceCueAtiva];
+      if (
+        cuePlay &&
+        (currentTimeFonteEstaAntesDaJanelaCueDavincerebrothers(cuePlay, video.currentTime) ||
+          currentTimeFonteChegouAoFimDaJanelaCueDavincerebrothers(
+            cuePlay,
+            video.currentTime,
+            tempoAtualSegundos,
+          ))
+      ) {
+        aplicarCurrentTimeNaFonteDavincerebrothers(
+          video,
+          Math.max(cuePlay.inicioTimelineSegundos, tempoAtualSegundos),
+          indiceCueAtiva,
+        );
+      }
     }
     queriaTocarRef.current = true;
     void video.play().catch(() => undefined);
@@ -601,6 +690,7 @@ export function ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers({
             ref={atribuirRefVideo}
             className={"dv-video" + (classNameVideo ? ` ${classNameVideo}` : "")}
             src={urlVideoSrc}
+            key={urlVideoSrc}
             playsInline
             preload="metadata"
             onLoadedMetadata={aoMetadataVideoDavincerebrothers}

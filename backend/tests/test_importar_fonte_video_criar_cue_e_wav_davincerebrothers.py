@@ -125,3 +125,54 @@ def test_obter_arquivo_fonte_retorna_video(data_dir_tmp, tmp_path) -> None:
     r = cliente.get(f"/api/projetos/{criado['id']}/fontes/{id_fonte}")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("video/")
+
+
+@precisa_ffmpeg
+def test_importar_fonte_sem_criar_cue_so_entra_na_biblioteca(data_dir_tmp, tmp_path) -> None:
+    cliente = TestClient(app)
+    criado = _criar_projeto(cliente)
+    primeiro = criar_mp4_colorido_com_audio_seno_davincerebrothers(tmp_path / "primeiro.mp4")
+    assert _post_fonte(cliente, criado["id"], primeiro, "primeiro.mp4").status_code == 200
+    extra = criar_mp4_colorido_com_audio_seno_davincerebrothers(tmp_path / "extra.mp4")
+    r = cliente.post(
+        f"/api/projetos/{criado['id']}/fontes?criar_cue=false",
+        files={"arquivo": ("extra.mp4", extra.read_bytes(), "video/mp4")},
+    )
+    assert r.status_code == 200
+    corpo = r.json()
+    assert len(corpo["cues"]) == 1
+    assert len(corpo["fontes"]) == 2
+    nomes = {item["nome_original"] for item in corpo["fontes"]}
+    assert nomes == {"primeiro.mp4", "extra.mp4"}
+
+
+@precisa_ffmpeg
+def test_apagar_fonte_nao_usada_remove_da_biblioteca(data_dir_tmp, tmp_path) -> None:
+    cliente = TestClient(app)
+    criado = _criar_projeto(cliente)
+    extra = criar_mp4_colorido_com_audio_seno_davincerebrothers(tmp_path / "extra.mp4")
+    importado = cliente.post(
+        f"/api/projetos/{criado['id']}/fontes?criar_cue=false",
+        files={"arquivo": ("extra.mp4", extra.read_bytes(), "video/mp4")},
+    )
+    assert importado.status_code == 200
+    id_fonte = importado.json()["fontes"][0]["id"]
+    r = cliente.delete(f"/api/projetos/{criado['id']}/fontes/{id_fonte}")
+    assert r.status_code == 200
+    assert r.json()["fontes"] == []
+    pasta = _pasta_projeto(criado["id"]) / "fontes"
+    assert not (pasta / f"{id_fonte}.mp4").exists()
+
+
+@precisa_ffmpeg
+def test_apagar_fonte_usada_por_cue_retorna_409(data_dir_tmp, tmp_path) -> None:
+    cliente = TestClient(app)
+    criado = _criar_projeto(cliente)
+    mp4 = criar_mp4_colorido_com_audio_seno_davincerebrothers(tmp_path / "usado.mp4")
+    importado = _post_fonte(cliente, criado["id"], mp4, "usado.mp4")
+    assert importado.status_code == 200
+    id_fonte = importado.json()["fontes"][0]["id"]
+    r = cliente.delete(f"/api/projetos/{criado['id']}/fontes/{id_fonte}")
+    assert r.status_code == 409
+    assert "usada" in r.json()["detail"].lower()
+    assert len(cliente.get(f"/api/projetos/{criado['id']}").json()["fontes"]) == 1

@@ -109,6 +109,39 @@ def test_spa_serve_index_html_do_dist(tmp_path, monkeypatch) -> None:
     r = cliente.get("/projetos/qualquer")
     assert r.status_code == 200
     assert "davincerebrothers" in r.text
+    assert r.headers.get("cache-control") == "no-store"
+
+
+def test_spa_nao_devolve_html_quando_asset_js_falta(tmp_path, monkeypatch) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html>davincerebrothers</html>", encoding="utf-8")
+    monkeypatch.delenv("DAVINCEREBROTHERS_SENHA_ACESSO", raising=False)
+    monkeypatch.setattr(
+        "davincerebrothers_backend.main.obter_diretorio_frontend_dist_davincerebrothers",
+        lambda: dist,
+    )
+    cliente = TestClient(app)
+    r = cliente.get("/assets/index-antigo.js")
+    assert r.status_code == 404
+    assert "<html>davincerebrothers</html>" not in r.text
+
+
+def test_spa_serve_css_com_mime_certo(tmp_path, monkeypatch) -> None:
+    dist = tmp_path / "dist" / "assets"
+    dist.mkdir(parents=True)
+    (dist.parent / "index.html").write_text("<html></html>", encoding="utf-8")
+    (dist / "app.css").write_text("h1{color:red}", encoding="utf-8")
+    monkeypatch.delenv("DAVINCEREBROTHERS_SENHA_ACESSO", raising=False)
+    monkeypatch.setattr(
+        "davincerebrothers_backend.main.obter_diretorio_frontend_dist_davincerebrothers",
+        lambda: dist.parent,
+    )
+    cliente = TestClient(app)
+    r = cliente.get("/assets/app.css")
+    assert r.status_code == 200
+    assert "text/css" in (r.headers.get("content-type") or "")
+    assert "h1{color:red}" in r.text
 
 
 def test_diretorio_dist_respeita_env(tmp_path, monkeypatch) -> None:

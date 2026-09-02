@@ -5,8 +5,9 @@ Editor de vídeo por cues — app web local (FastAPI + Vite/React).
 ## Requisitos
 
 - Python 3.10+
-- Node.js 18+
+- Node.js 22+ (a UI sobe com 18+; o import por link do YouTube exige 22+ ou Deno no PATH, porque o yt-dlp usa um runtime JavaScript)
 - `ffmpeg` e `ffprobe` no PATH
+- `yt-dlp` atualizado (`python -m pip install -U yt-dlp`) para importar vídeo por link do YouTube
 
 ## Subir localmente
 
@@ -30,6 +31,18 @@ npm run dev
 
 A UI fica em `http://localhost:3070` e faz proxy de `/api` para `http://127.0.0.1:5070`.
 
+### Um processo (localhost, Windows)
+
+Mesma arquitetura da VPS: um `uvicorn` na **5070** serve a UI buildada e o `/api`. Sem hot reload — o script refaz o `npm run build` a cada subida.
+
+```powershell
+.\subir_aplicacao_local_um_processo_ui_e_api_5070_davincerebrothers.bat
+```
+
+Abre `http://127.0.0.1:5070`. Feche a janela do script para parar. Para pular o build: `DAVINCEREBROTHERS_SKIP_UI_BUILD=1`.
+
+O `.bat` antigo (`subir_aplicacao_local_ui_3070_e_api_5070_davincerebrothers.bat`) continua para desenvolver a UI (Vite 3070 + API 5070).
+
 ## Um processo (VPS)
 
 Na VPS o Vite não sobe. A API serve o build de `frontend/dist` na **mesma porta 5070**.
@@ -40,7 +53,7 @@ export DAVINCEREBROTHERS_SENHA_ACESSO='uma-senha-sua'
 # opcional: DAVINCEREBROTHERS_COOKIE_SECURE=1   # só atrás de HTTPS
 # opcional: DAVINCEREBROTHERS_BIND_HOST=0.0.0.0
 # opcional: DAVINCEREBROTHERS_PORTA=5070
-# opcional: DAVINCEREBROTHERS_REBUILD_UI=1      # força npm run build
+# opcional: DAVINCEREBROTHERS_SKIP_UI_BUILD=1  # não roda npm run build
 chmod +x subir_aplicacao_um_processo_ui_e_api_5070_davincerebrothers.sh
 ./subir_aplicacao_um_processo_ui_e_api_5070_davincerebrothers.sh
 ```

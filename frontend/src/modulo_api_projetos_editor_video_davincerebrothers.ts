@@ -219,13 +219,42 @@ export async function salvarProjetoApiDavincerebrothers(
 export async function importarFonteApiDavincerebrothers(
   id: string,
   arquivo: File,
+  opcoes?: { criarCue?: boolean },
 ): Promise<ProjetoDetalheUiDavincerebrothers> {
   const corpoFormulario = new FormData();
   corpoFormulario.set("arquivo", arquivo);
-  const corpo = (await fetchJsonDavincerebrothers(`/api/projetos/${id}/fontes`, {
+  const query = opcoes?.criarCue === false ? "?criar_cue=false" : "";
+  const corpo = (await fetchJsonDavincerebrothers(`/api/projetos/${id}/fontes${query}`, {
     method: "POST",
     body: corpoFormulario,
   })) as Record<string, unknown>;
+  return detalheApiParaUiDavincerebrothers(corpo);
+}
+
+export async function importarFonteYoutubeApiDavincerebrothers(
+  id: string,
+  url: string,
+  opcoes?: { criarCue?: boolean },
+): Promise<ProjetoDetalheUiDavincerebrothers> {
+  const corpo = (await fetchJsonDavincerebrothers(`/api/projetos/${id}/fontes/youtube`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      url,
+      criar_cue: opcoes?.criarCue !== false,
+    }),
+  })) as Record<string, unknown>;
+  return detalheApiParaUiDavincerebrothers(corpo);
+}
+
+export async function apagarFonteApiDavincerebrothers(
+  idProjeto: string,
+  idFonte: string,
+): Promise<ProjetoDetalheUiDavincerebrothers> {
+  const corpo = (await fetchJsonDavincerebrothers(
+    `/api/projetos/${idProjeto}/fontes/${encodeURIComponent(idFonte)}`,
+    { method: "DELETE" },
+  )) as Record<string, unknown>;
   return detalheApiParaUiDavincerebrothers(corpo);
 }
 

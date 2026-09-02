@@ -3,29 +3,43 @@ import { useNavigate, useParams } from "react-router-dom";
 
 import { ComponenteBotaoSairSessaoDavincerebrothers } from "./componente_botao_sair_sessao_davincerebrothers.tsx";
 import { ComponenteListaCartoesCuesSortableDavincerebrothers } from "./componente_lista_cartoes_cues_sortable_davincerebrothers.tsx";
+import { ComponenteModalColarLinkYoutubeImportarFonteDavincerebrothers } from "./componente_modal_colar_link_youtube_importar_fonte_davincerebrothers.tsx";
+import { ComponenteModalEscolherFonteMidiaCueBibliotecaDavincerebrothers } from "./componente_modal_escolher_fonte_midia_cue_biblioteca_davincerebrothers.tsx";
 import { ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers } from "./componente_modal_origem_recorte_janela_fonte_davincerebrothers.tsx";
 import { ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers } from "./componente_player_video_controles_e_faixa_cues_davincerebrothers.tsx";
 import {
   cancelarGeracaoVideoApiDavincerebrothers,
   gerarVideoApiDavincerebrothers,
   importarFonteApiDavincerebrothers,
+  importarFonteYoutubeApiDavincerebrothers,
   listarVersoesVideoApiDavincerebrothers,
-  montarUrlExportacaoLegendasProjetoDavincerebrothers,
-  montarUrlExportacaoVideoProjetoDavincerebrothers,
   obterProjetoApiDavincerebrothers,
   salvarProjetoApiDavincerebrothers,
   tornarVersaoVideoAtualApiDavincerebrothers,
 } from "./modulo_api_projetos_editor_video_davincerebrothers.ts";
+import { usarDialogoConfirmacaoAcaoUiSubstituindoWindowConfirmDavincerebrothers } from "./hook_usar_dialogo_confirmacao_acao_ui_substituindo_window_confirm_davincerebrothers.tsx";
+import { montarOpcoesConfirmacaoSairSemSalvarDavincerebrothers } from "./modulo_util_opcoes_dialogo_confirmacao_acao_ui_davincerebrothers.ts";
+import { usarToastFeedbackAcoesUiDavincerebrothers } from "./provedor_contexto_e_hook_uso_toasts_feedback_acoes_ui_davincerebrothers.tsx";
 import type { ListaVersoesUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
 import { montarUrlFonteVideoProjetoDavincerebrothers } from "./modulo_util_duracao_timeline_cues_davincerebrothers.ts";
 import {
   adicionarCueProvisoriaDavincerebrothers,
   aplicarRecorteOrigemUmParaUmDavincerebrothers,
+  aplicarTrocaFonteNaCueDavincerebrothers,
   empacotarCuesTimelineSemGapsDavincerebrothers,
   partirCueProjetoNoMeioDavincerebrothers,
   reordenarCuesEmpacotandoTimelineDavincerebrothers,
 } from "./modulo_util_empacotar_partir_e_clamp_cues_timeline_davincerebrothers.ts";
 import { projetoEstaSujoDavincerebrothers } from "./modulo_util_projeto_sujo_editor_video_davincerebrothers.ts";
+import {
+  clicarAncoraDownloadNoDocumentoDavincerebrothers,
+  decidirAcaoAposPollGeracaoVideoDavincerebrothers,
+  deveExibirBolinhaAlteracoesNaoSalvasDavincerebrothers,
+  dispararDownloadsExportacaoAposGeracaoDavincerebrothers,
+  montarMensagemToastAposGeracaoVideoDavincerebrothers,
+  montarMensagemToastAposSalvarProjetoDavincerebrothers,
+  montarRotuloAcessivelBotaoSalvarProjetoDavincerebrothers,
+} from "./modulo_util_toast_salvar_e_download_apos_geracao_video_davincerebrothers.ts";
 import type { ProjetoDetalheUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
 
 function clonarProjetoDetalheDavincerebrothers(
@@ -37,12 +51,24 @@ function clonarProjetoDetalheDavincerebrothers(
 export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { pushToast } = usarToastFeedbackAcoesUiDavincerebrothers();
+  const { pedirConfirmacao, elementoDialogoConfirmacao } =
+    usarDialogoConfirmacaoAcaoUiSubstituindoWindowConfirmDavincerebrothers();
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const versaoQuandoGeracaoComecouRef = useRef<string | null>(null);
+  const gerandoAnteriorRef = useRef(false);
+  const geracaoConcluidaJaTratadaRef = useRef(false);
   const [projeto, setProjeto] = useState<ProjetoDetalheUiDavincerebrothers | null>(null);
   const [salvo, setSalvo] = useState<ProjetoDetalheUiDavincerebrothers | null>(null);
   const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
   const [indiceSelecionado, setIndiceSelecionado] = useState<number | null>(null);
   const [indiceOrigem, setIndiceOrigem] = useState<number | null>(null);
+  const [indiceEscolherFonte, setIndiceEscolherFonte] = useState<number | null>(null);
+  const [bibliotecaAberta, setBibliotecaAberta] = useState(false);
+  const [modalYoutubeAberto, setModalYoutubeAberto] = useState(false);
+  const [youtubeCriaCue, setYoutubeCriaCue] = useState(true);
+  const [importandoYoutube, setImportandoYoutube] = useState(false);
   const [legendasLigadas, setLegendasLigadas] = useState(true);
   const [versoes, setVersoes] = useState<ListaVersoesUiDavincerebrothers>({
     atualId: null,
@@ -62,6 +88,14 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
   }, [id]);
 
   useEffect(() => {
+    if (gerando && !gerandoAnteriorRef.current) {
+      versaoQuandoGeracaoComecouRef.current = projeto?.versaoAtualId ?? null;
+      geracaoConcluidaJaTratadaRef.current = false;
+    }
+    gerandoAnteriorRef.current = Boolean(gerando);
+  }, [gerando, projeto?.versaoAtualId]);
+
+  useEffect(() => {
     if (!id || !gerando) {
       return;
     }
@@ -78,7 +112,7 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
                 }
               : detalhe,
           );
-          if (detalhe.geracao.status !== "gerando") {
+            if (detalhe.geracao.status !== "gerando") {
             setSalvo((atual) =>
               atual
                 ? { ...atual, geracao: detalhe.geracao, versaoAtualId: detalhe.versaoAtualId }
@@ -86,8 +120,32 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
             );
             const lista = await listarVersoesVideoApiDavincerebrothers(id);
             setVersoes(lista);
-            if (detalhe.geracao.status === "falhou") {
-              setErro(detalhe.geracao.erro || "Falha ao gerar o vídeo.");
+            if (geracaoConcluidaJaTratadaRef.current) {
+              return;
+            }
+            const acao = decidirAcaoAposPollGeracaoVideoDavincerebrothers({
+              status: detalhe.geracao.status,
+              erro: detalhe.geracao.erro,
+              versaoAtualId: detalhe.versaoAtualId,
+              versaoQuandoGeracaoComecou: versaoQuandoGeracaoComecouRef.current,
+            });
+            if (acao.tipo === "continuar") {
+              return;
+            }
+            geracaoConcluidaJaTratadaRef.current = true;
+            const toast = montarMensagemToastAposGeracaoVideoDavincerebrothers(acao);
+            pushToast(toast.message, toast.variant);
+            if (acao.tipo === "sucesso") {
+              dispararDownloadsExportacaoAposGeracaoDavincerebrothers(
+                id,
+                clicarAncoraDownloadNoDocumentoDavincerebrothers,
+                (fn, atrasoMs) => {
+                  window.setTimeout(fn, atrasoMs);
+                },
+              );
+              setErro("");
+            } else if (acao.tipo === "falhou") {
+              setErro(acao.erro);
             }
           }
         } catch (e) {
@@ -96,7 +154,7 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
       })();
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [gerando, id]);
+  }, [gerando, id, pushToast]);
 
   useEffect(() => {
     function aoAntesDeSair(evento: BeforeUnloadEvent) {
@@ -162,24 +220,38 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
         ?.duracaoSegundos) ||
     0;
 
-  function aoVoltarDavincerebrothers() {
-    if (sujo && !window.confirm("Sair sem salvar?")) {
-      return;
+  async function aoVoltarDavincerebrothers() {
+    if (sujo) {
+      const ok = await pedirConfirmacao(montarOpcoesConfirmacaoSairSemSalvarDavincerebrothers());
+      if (!ok) {
+        return;
+      }
     }
     navigate("/");
   }
 
   async function aoSalvarProjetoDavincerebrothers() {
-    if (!id || !projeto || gerando) {
+    if (!id || !projeto || gerando || salvando) {
       return;
     }
+    setSalvando(true);
     try {
       const persistido = await salvarProjetoApiDavincerebrothers(id, projeto);
       setProjeto(persistido);
       setSalvo(clonarProjetoDetalheDavincerebrothers(persistido));
       setErro("");
+      const toast = montarMensagemToastAposSalvarProjetoDavincerebrothers({ ok: true });
+      pushToast(toast.message, toast.variant);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Falha ao salvar o projeto.");
+      const mensagem = e instanceof Error ? e.message : "Falha ao salvar o projeto.";
+      setErro(mensagem);
+      const toast = montarMensagemToastAposSalvarProjetoDavincerebrothers({
+        ok: false,
+        erro: mensagem,
+      });
+      pushToast(toast.message, toast.variant);
+    } finally {
+      setSalvando(false);
     }
   }
 
@@ -193,7 +265,9 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
       setSalvo(clonarProjetoDetalheDavincerebrothers(iniciado));
       setErro("");
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Falha ao gerar o vídeo.");
+      const mensagem = e instanceof Error ? e.message : "Falha ao gerar o vídeo.";
+      setErro(mensagem);
+      pushToast(mensagem, "error");
     }
   }
 
@@ -211,14 +285,6 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Falha ao cancelar a geração.");
     }
-  }
-
-  function aoBaixarExportacoesDavincerebrothers() {
-    if (!id) {
-      return;
-    }
-    window.open(montarUrlExportacaoVideoProjetoDavincerebrothers(id), "_blank");
-    window.open(montarUrlExportacaoLegendasProjetoDavincerebrothers(id), "_blank");
   }
 
   async function aoTornarVersaoAtualDavincerebrothers(versaoId: string) {
@@ -253,6 +319,39 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
       setErro("");
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Falha ao importar vídeo.");
+    }
+  }
+
+  async function aoImportarFonteYoutubeDavincerebrothers(urlNormalizada: string) {
+    if (!id || gerando || importandoYoutube) {
+      return;
+    }
+    setImportandoYoutube(true);
+    pushToast("Baixando vídeo do YouTube…", "info");
+    try {
+      let atual = projeto;
+      if (sujo && atual) {
+        atual = await salvarProjetoApiDavincerebrothers(id, atual);
+      }
+      const idsAntes = new Set((atual?.fontes || []).map((item) => item.id));
+      const detalhe = await importarFonteYoutubeApiDavincerebrothers(id, urlNormalizada, {
+        criarCue: youtubeCriaCue,
+      });
+      setProjeto(detalhe);
+      setSalvo(clonarProjetoDetalheDavincerebrothers(detalhe));
+      setErro("");
+      setModalYoutubeAberto(false);
+      const adicionada = detalhe.fontes.find((item) => !idsAntes.has(item.id));
+      if (!youtubeCriaCue && indiceEscolherFonte != null && adicionada) {
+        aoEscolherFonteDaCueDavincerebrothers(adicionada.id, adicionada.duracaoSegundos);
+      }
+      pushToast("Vídeo do YouTube importado.", "success");
+    } catch (e) {
+      const mensagem = e instanceof Error ? e.message : "Falha ao importar o vídeo do YouTube.";
+      setErro(mensagem);
+      pushToast(mensagem, "error");
+    } finally {
+      setImportandoYoutube(false);
     }
   }
 
@@ -352,6 +451,57 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
     aplicarCuesNoProjetoDavincerebrothers(cues);
   }
 
+  function aoProjetoAtualizadoPelaBibliotecaDavincerebrothers(
+    detalhe: ProjetoDetalheUiDavincerebrothers,
+  ) {
+    setProjeto((atual) =>
+      atual
+        ? {
+            ...atual,
+            fontes: detalhe.fontes,
+            ffmpegDisponivel: detalhe.ffmpegDisponivel,
+            geracao: detalhe.geracao,
+            versaoAtualId: detalhe.versaoAtualId,
+          }
+        : detalhe,
+    );
+    setSalvo((atual) =>
+      atual
+        ? {
+            ...atual,
+            fontes: detalhe.fontes,
+            ffmpegDisponivel: detalhe.ffmpegDisponivel,
+            geracao: detalhe.geracao,
+            versaoAtualId: detalhe.versaoAtualId,
+          }
+        : atual,
+    );
+  }
+
+  function aoEscolherFonteDaCueDavincerebrothers(idFonte: string, duracaoSegundos: number) {
+    const indice = indiceEscolherFonte;
+    if (indice == null) {
+      return;
+    }
+    setProjeto((atual) =>
+      atual
+        ? {
+            ...atual,
+            cues: aplicarTrocaFonteNaCueDavincerebrothers(
+              atual.cues,
+              indice,
+              idFonte,
+              duracaoSegundos,
+            ),
+          }
+        : atual,
+    );
+    setIndiceSelecionado(indice);
+    setBibliotecaAberta(false);
+    setIndiceEscolherFonte(null);
+    setIndiceOrigem(indice);
+  }
+
   if (!id) {
     return (
       <main className="dv-page">
@@ -390,7 +540,11 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
             </div>
             <div className="dv-header-divisoria" aria-hidden="true" />
             <div className="dv-header-toolbar">
-              <button type="button" className="dv-btn dv-btn-secundario" onClick={aoVoltarDavincerebrothers}>
+              <button
+                type="button"
+                className="dv-btn dv-btn-secundario"
+                onClick={() => void aoVoltarDavincerebrothers()}
+              >
                 Voltar
               </button>
               <ComponenteBotaoSairSessaoDavincerebrothers />
@@ -446,6 +600,28 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
                 <button
                   type="button"
                   className="dv-btn dv-btn-secundario"
+                  disabled={gerando || importandoYoutube}
+                  onClick={() => {
+                    setYoutubeCriaCue(true);
+                    setModalYoutubeAberto(true);
+                  }}
+                >
+                  Colar link
+                </button>
+                <button
+                  type="button"
+                  className="dv-btn dv-btn-secundario"
+                  disabled={gerando}
+                  onClick={() => {
+                    setIndiceEscolherFonte(null);
+                    setBibliotecaAberta(true);
+                  }}
+                >
+                  Mídias
+                </button>
+                <button
+                  type="button"
+                  className="dv-btn dv-btn-secundario"
                   disabled={gerando || projeto.fontes.length === 0}
                   onClick={aoAdicionarCueDavincerebrothers}
                 >
@@ -474,6 +650,12 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
                 aoExcluirCue={aoExcluirCueDavincerebrothers}
                 aoReordenarCues={aoReordenarCuesDavincerebrothers}
                 aoAbrirOrigem={setIndiceOrigem}
+                aoAbrirFonte={(indice) => {
+                  setIndiceSelecionado(indice);
+                  setIndiceEscolherFonte(indice);
+                  setBibliotecaAberta(true);
+                }}
+                fontes={projeto.fontes}
                 desabilitado={gerando}
               />
             )}
@@ -483,13 +665,21 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
       <footer className="dv-editor-rodape">
         <button
           type="button"
-          className="dv-btn dv-btn-primario"
-          disabled={gerando}
+          className="dv-btn dv-btn-primario dv-btn-salvar-projeto"
+          disabled={gerando || salvando}
+          aria-busy={salvando}
+          aria-label={montarRotuloAcessivelBotaoSalvarProjetoDavincerebrothers({
+            sujo,
+            salvando,
+          })}
           onClick={() => void aoSalvarProjetoDavincerebrothers()}
         >
-          Salvar projeto
+          {salvando ? <span className="dv-spinner-botao" aria-hidden /> : null}
+          {salvando ? "Salvando…" : "Salvar projeto"}
+          {deveExibirBolinhaAlteracoesNaoSalvasDavincerebrothers({ sujo, salvando }) ? (
+            <span className="dv-bolinha-alteracoes-nao-salvas" aria-hidden />
+          ) : null}
         </button>
-        {sujo ? <span className="dv-badge-sujo">não salvo</span> : null}
         <button
           type="button"
           className="dv-btn dv-btn-primario"
@@ -505,14 +695,6 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
           onClick={() => void aoCancelarGeracaoDavincerebrothers()}
         >
           Cancelar
-        </button>
-        <button
-          type="button"
-          className="dv-btn dv-btn-secundario"
-          disabled={gerando || !projeto.versaoAtualId}
-          onClick={aoBaixarExportacoesDavincerebrothers}
-        >
-          Baixar
         </button>
         <label className="dv-campo-versao">
           Versão
@@ -538,6 +720,40 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
         </label>
         {gerando ? <span className="dv-badge-gerando">gerando…</span> : null}
       </footer>
+      {bibliotecaAberta ? (
+        <ComponenteModalEscolherFonteMidiaCueBibliotecaDavincerebrothers
+          aberto
+          idProjeto={id}
+          fontes={projeto.fontes}
+          idFonteAtual={
+            indiceEscolherFonte != null
+              ? projeto.cues[indiceEscolherFonte]?.idFonteVideo
+              : null
+          }
+          permitirEscolher={indiceEscolherFonte != null}
+          desabilitado={gerando}
+          onFechar={() => {
+            setBibliotecaAberta(false);
+            setIndiceEscolherFonte(null);
+          }}
+          onEscolherFonte={aoEscolherFonteDaCueDavincerebrothers}
+          onProjetoAtualizado={aoProjetoAtualizadoPelaBibliotecaDavincerebrothers}
+          onColarLinkYoutube={() => {
+            setYoutubeCriaCue(false);
+            setModalYoutubeAberto(true);
+          }}
+        />
+      ) : null}
+      <ComponenteModalColarLinkYoutubeImportarFonteDavincerebrothers
+        aberto={modalYoutubeAberto}
+        importando={importandoYoutube}
+        onFechar={() => {
+          if (!importandoYoutube) {
+            setModalYoutubeAberto(false);
+          }
+        }}
+        onConfirmar={(url) => void aoImportarFonteYoutubeDavincerebrothers(url)}
+      />
       {cueOrigem && indiceOrigem != null ? (
         <ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers
           aberto
@@ -549,6 +765,7 @@ export function ComponentePaginaEditorProjetoVideoCuesDavincerebrothers() {
           onAplicar={aoAplicarRecortesOrigemDavincerebrothers}
         />
       ) : null}
+      {elementoDialogoConfirmacao}
     </div>
   );
 }

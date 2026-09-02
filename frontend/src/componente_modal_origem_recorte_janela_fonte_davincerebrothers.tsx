@@ -2,7 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 
 import { ComponentePlayerVideoControlesEFaixaCuesDavincerebrothers } from "./componente_player_video_controles_e_faixa_cues_davincerebrothers.tsx";
+import { usarDialogoConfirmacaoAcaoUiSubstituindoWindowConfirmDavincerebrothers } from "./hook_usar_dialogo_confirmacao_acao_ui_substituindo_window_confirm_davincerebrothers.tsx";
 import { clampJanelaVideoCueDentroDaDuracaoFonteDavincerebrothers } from "./modulo_util_empacotar_partir_e_clamp_cues_timeline_davincerebrothers.ts";
+import { montarOpcoesConfirmacaoDescartarRecortesOrigemDavincerebrothers } from "./modulo_util_opcoes_dialogo_confirmacao_acao_ui_davincerebrothers.ts";
 import type { CueProjetoUiDavincerebrothers } from "./tipos_projeto_editor_video_davincerebrothers.ts";
 
 import "./estilos_css_modal_origem_recorte_janela_fonte_davincerebrothers.css";
@@ -119,6 +121,8 @@ export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
   onAplicar,
 }: PropsComponenteModalOrigemRecorteJanelaFonteDavincerebrothers) {
   const tituloId = useId();
+  const { pedirConfirmacao, elementoDialogoConfirmacao } =
+    usarDialogoConfirmacaoAcaoUiSubstituindoWindowConfirmDavincerebrothers();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [indiceAtivo, setIndiceAtivo] = useState(indiceCueInicial);
   const [janelasRascunho, setJanelasRascunho] = useState(() =>
@@ -335,12 +339,17 @@ export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
     onFechar();
   }, [cues, duracaoFonteLocal, janelasRascunho, onAplicar, onFechar]);
 
-  const tentarFechar = useCallback(() => {
-    if (rascunhoSujo && !window.confirm("Há recortes não aplicados. Fechar e descartar?")) {
-      return;
+  const tentarFechar = useCallback(async () => {
+    if (rascunhoSujo) {
+      const ok = await pedirConfirmacao(
+        montarOpcoesConfirmacaoDescartarRecortesOrigemDavincerebrothers(),
+      );
+      if (!ok) {
+        return;
+      }
     }
     onFechar();
-  }, [onFechar, rascunhoSujo]);
+  }, [onFechar, pedirConfirmacao, rascunhoSujo]);
 
   useEffect(() => {
     if (!aberto) {
@@ -442,6 +451,7 @@ export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
   );
 
   return createPortal(
+    <>
     <div
       className={
         "dv-modal-origem-recorte-root" +
@@ -618,7 +628,9 @@ export function ComponenteModalOrigemRecorteJanelaFonteDavincerebrothers({
           </button>
         </footer>
       </div>
-    </div>,
+    </div>
+    {elementoDialogoConfirmacao}
+    </>,
     document.body,
   );
 }
